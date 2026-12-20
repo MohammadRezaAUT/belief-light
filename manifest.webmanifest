@@ -1,0 +1,16 @@
+{
+  "name": "نور باورها",
+  "short_name": "نور باورها",
+  "description": "بوم باورها و دلیل‌هایم؛ هر دلیل نورش را بیشتر می‌کند.",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#05060c",
+  "theme_color": "#05060c",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "any", "type": "image/png", "purpose": "any" },
+    { "src": "favicon.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}

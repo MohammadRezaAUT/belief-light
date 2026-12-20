@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <title>نور باورها</title>
+  <meta name="description" content="بوم باورها و دلیل‌هایم؛ هر دلیل نورش را بیشتر می‌کند.">
+  <meta name="theme-color" content="#05060c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="نور باورها">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <canvas id="canvas" aria-label="بوم باورها"></canvas>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>نور باورها</span>
+    </div>
+    <div class="top-actions">
+      <button id="sync-dot" class="sync-dot off" type="button" aria-label="وضعیت همگام‌سازی" title="همگام‌سازی خاموش است"></button>
+      <button id="btn-settings" class="icon-btn" type="button" aria-label="تنظیمات" title="تنظیمات">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12"></path>
+          <circle cx="16" cy="7" r="2"></circle>
+          <circle cx="10" cy="12" r="2"></circle>
+          <circle cx="18" cy="17" r="2"></circle>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="intro" class="intro">
+    <h1>نور باورها</h1>
+    <p>دوبار روی فضای خالی بزن یا «باور تازه» را انتخاب کن.</p>
+    <p>زیر هر باور هرچه دلیل بیاوری، نورش بیشتر و بیشتر می‌شود.</p>
+    <p>دوبار روی خودِ باور بزن تا وارد دنیای عملش شوی.</p>
+  </div>
+
+  <button id="btn-add-belief" class="fab" type="button">+ باور تازه</button>
+
+  <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="ابزار گره"></div>
+
+  <div id="composer" class="composer hidden" role="dialog" aria-label="نوشتن">
+    <label id="composer-label" class="composer-label" for="composer-input"></label>
+    <textarea id="composer-input" rows="1" placeholder="…"></textarea>
+    <div class="composer-actions">
+      <button id="composer-ok" class="btn primary" type="button">ثبت</button>
+      <button id="composer-cancel" class="btn" type="button">انصراف</button>
+    </div>
+  </div>
+
+  <div id="link-hint" class="link-hint hidden" role="status">
+    <span>دلیل مقصد را انتخاب کن</span>
+    <button id="link-cancel" class="btn small" type="button">لغو</button>
+  </div>
+
+  <section id="world" class="world hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="world-title">
+    <div class="world-orb" aria-hidden="true"></div>
+    <div class="world-inner">
+      <header class="world-head">
+        <button id="world-back" class="btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6l6 6-6 6"></path>
+          </svg>
+          بازگشت
+        </button>
+        <div class="world-title-wrap">
+          <div class="world-kicker">دنیای عمل</div>
+          <h1 id="world-title" class="world-title"></h1>
+        </div>
+      </header>
+      <div class="world-lightbar" aria-hidden="true"><span id="world-lightfill"></span></div>
+      <div id="world-questions"></div>
+      <div class="world-more">
+        <button id="world-add-question" class="btn" type="button">+ سؤال دیگر</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2 id="settings-title">تنظیمات</h2>
+        <button id="settings-close" class="btn small" type="button">بستن</button>
+      </div>
+
+      <section>
+        <h3>همگام‌سازی بین گوشی و لپ‌تاپ</h3>
+        <p>برای اینکه هر دو دستگاه یک صفحه را ببینند، در <a href="https://jsonbin.io/login" target="_blank" rel="noopener">jsonbin.io</a> یک حساب رایگان بساز، از بخش API Keys مقدار Master Key را کپی کن و اینجا بگذار. خودِ برنامه مخزن خصوصی را می‌سازد.</p>
+
+        <div id="sync-setup">
+          <label class="field">
+            <span>Master Key</span>
+            <input id="sync-key" type="text" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="$2b$10$...">
+          </label>
+          <div class="row">
+            <button id="sync-create" class="btn primary" type="button">ساخت مخزن و روشن‌کردن همگام‌سازی</button>
+          </div>
+          <details class="connect-wrap">
+            <summary>دستگاه دوم را وصل کن</summary>
+            <label class="field connect-field">
+              <span>کد همگام‌سازی</span>
+              <input id="sync-bin" type="text" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="کد دستگاه اول">
+            </label>
+            <button id="sync-connect" class="btn" type="button">اتصال به مخزن موجود</button>
+          </details>
+        </div>
+
+        <div id="sync-on" class="sync-box hidden">
+          <div class="label">کد همگام‌سازی</div>
+          <div class="code-row">
+            <code id="sync-bin-code" dir="ltr"></code>
+            <button id="sync-copy" class="btn small" type="button">کپی</button>
+          </div>
+          <p class="hint">همین کد را در دستگاه دوم، همراه با همان Master Key وارد کن.</p>
+          <p id="sync-state" class="hint"></p>
+          <div class="row">
+            <button id="sync-now" class="btn" type="button">همگام‌سازی الان</button>
+            <button id="sync-off" class="btn ghost-danger" type="button">قطع همگام‌سازی</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3>پشتیبان</h3>
+        <div class="row">
+          <button id="export-json" class="btn" type="button">خروجی فایل</button>
+          <label class="btn file-btn">
+            ورود فایل
+            <input id="import-json" type="file" accept="application/json,.json">
+          </label>
+        </div>
+        <p class="hint">فایلی که خروجی می‌گیری همهٔ باورها، دلیل‌ها و نوشته‌های دنیای عمل را دارد.</p>
+      </section>
+
+      <section>
+        <h3>راهنما</h3>
+        <ul class="help">
+          <li>دوبار روی فضای خالی بزن (یا «باور تازه» را بزن) تا باور جدید بسازی.</li>
+          <li>هر گره را انتخاب کن تا دکمه‌های «افزودن دلیل»، «اتصال» و… بیاید.</li>
+          <li>هرچه دلیل و دلیلِ زیرِ دلیل و اتصال بیشتر باشد، نور باور بیشتر می‌شود.</li>
+          <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>
+          <li>دوبار روی خودِ باور بزن تا دنیای عملش باز شود.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <div id="confirm" class="confirm hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+    <div class="confirm-box">
+      <p id="confirm-text"></p>
+      <div class="confirm-actions">
+        <button id="confirm-ok" class="btn danger" type="button">حذف</button>
+        <button id="confirm-cancel" class="btn" type="button">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>برای دیدن این صفحه جاوااسکریپت لازم است.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
