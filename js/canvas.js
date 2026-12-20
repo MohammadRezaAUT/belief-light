@@ -1,17 +1,44 @@
-// Belief Light — the infinite dark canvas: lights, branches, links and gestures
+// Belief Light — the infinite dark canvases: «باورها» and «عمل»
+// lights, branches, links, tags, spectrum rank and gestures
 
-const BG = '#05060c';
 const BELIEF_R = 30;
+const TASK_R = 7;
 const MIN_K = 0.12;
 const MAX_K = 4.5;
+
 const WARM = [255, 204, 130];
 const WARM_HI = [255, 232, 180];
-const COOL = [126, 140, 172];
-const COOL_HI = [198, 208, 230];
-const CYAN = [140, 216, 255];
-const FONT = '"SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif';
+
+const TAG_COLOR = {
+  agahi: [204, 168, 255],
+  bavar: [255, 164, 150],
+  shohud: [150, 240, 205],
+};
+
+const THEME = {
+  beliefs: {
+    bg: '#05060c',
+    star: [182, 202, 255],
+    link: [112, 190, 255],
+    linkHi: [178, 228, 255],
+    accent: [140, 216, 255],
+    reason: [255, 204, 130],
+    reasonHi: [255, 232, 180],
+  },
+  action: {
+    bg: '#03100f',
+    star: [140, 235, 208],
+    link: [84, 226, 190],
+    linkHi: [162, 246, 222],
+    accent: [128, 255, 208],
+    task: [120, 236, 200],
+    taskHi: [196, 255, 236],
+    aura: [88, 232, 196],
+  },
+};
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function mix(a, b, t) { return a + (b - a) * t; }
 
 function quadPoint(a, c, b, t) {
   const mt = 1 - t;
@@ -53,6 +80,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   let cssW = 0, cssH = 0, dpr = 1;
   let lights = new Map();
   let view = { ...store.getView() };
+  let mode = 'beliefs';
   let selected = null;
   let linkSource = null;
   let pulses = new Map();
@@ -60,6 +88,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   let destroyed = false;
   let lastTap = null;
 
+  const colorState = new Map(); // beliefId → { cur, from, to, t0, dur }
   const pointers = new Map();
   let pendingDown = null;
   let drag = null;
@@ -78,6 +107,46 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function px(n) { return n / view.k; }
 
+  // ---------- mode helpers ----------
+
+  function isKindInMode(kind) {
+    if (kind === 'belief') return true;
+    if (mode === 'beliefs') return kind === 'reason';
+    return kind === 'task';
+  }
+
+  function linkEnds(l) {
+    const ka = store.nodeKind(l.a), kb = store.nodeKind(l.b);
+    if (!ka || !kb) return null;
+    if (!isKindInMode(ka) || !isKindInMode(kb)) return null;
+    const ea = store.getEntity(ka, l.a), eb = store.getEntity(kb, l.b);
+    if (!ea || !eb) return null;
+    return { ea, eb, ka, kb };
+  }
+
+  function beliefRadius(info) {
+    if (mode === 'action') {
+      const done = info ? info.done : 0;
+      return BELIEF_R * (1 + 0.85 * (done / (done + 4)));
+    }
+    return BELIEF_R;
+  }
+
+  function reasonLook(info, r) {
+    const w = info.weights.get(r.id) || 0.35;
+    const kids = info.reasonKids.get(r.id) || 0;
+    const links = info.reasonLinks.get(r.id) || 0;
+    const growCount = kids + links;
+    const grow = 1 + 0.26 * Math.sqrt(Math.min(growCount, 16));
+    return { w, kids, links, growCount, grow, rr: (5 + 7 * w) * grow };
+  }
+
+  function tagColor(tag) {
+    return TAG_COLOR[tag] || null;
+  }
+
+  // ---------- curves ----------
+
   function branchCurve(parent, child) {
     const dx = child.x - parent.x, dy = child.y - parent.y;
     const dist = Math.hypot(dx, dy) || 1;
@@ -91,11 +160,11 @@ export function createCanvasView({ canvas, store, hooks }) {
     };
   }
 
-  function linkCurve(ra, rb) {
-    const ax = ra.x, ay = ra.y, bx = rb.x, by = rb.y;
+  function curveBetween(a, b) {
+    const ax = a.x, ay = a.y, bx = b.x, by = b.y;
     const dx = bx - ax, dy = by - ay;
     const dist = Math.hypot(dx, dy) || 1;
-    const sign = hashStr(ra.id + '|' + rb.id) > 0.5 ? 1 : -1;
+    const sign = hashStr(a.id + '|' + b.id) > 0.5 ? 1 : -1;
     const bend = Math.min(150, dist * 0.24) * sign;
     return {
       ax, ay,
@@ -103,6 +172,41 @@ export function createCanvasView({ canvas, store, hooks }) {
       cy: (ay + by) / 2 + (dx / dist) * bend,
       bx, by,
     };
+  }
+
+  // ---------- colour transitions ----------
+
+  function animColor(bid, target, ts) {
+    let st = colorState.get(bid);
+    if (!st) {
+      st = { cur: target.slice(), from: target.slice(), to: target.slice(), t0: ts, dur: 0 };
+      colorState.set(bid, st);
+      return st.cur;
+    }
+    if (st.to[0] !== target[0] || st.to[1] !== target[1] || st.to[2] !== target[2]) {
+      st.from = st.cur.slice();
+      st.to = target.slice();
+      st.t0 = ts;
+      st.dur = 950;
+    }
+    if (st.dur > 0) {
+      const t = clamp((ts - st.t0) / st.dur, 0, 1);
+      const e = 1 - Math.pow(1 - t, 3);
+      st.cur = [
+        Math.round(mix(st.from[0], st.to[0], e)),
+        Math.round(mix(st.from[1], st.to[1], e)),
+        Math.round(mix(st.from[2], st.to[2], e)),
+      ];
+      if (t >= 1) { st.cur = st.to.slice(); st.dur = 0; }
+    } else {
+      st.cur = target.slice();
+    }
+    return st.cur;
+  }
+
+  function colorAnimating() {
+    for (const st of colorState.values()) if (st.dur > 0) return true;
+    return false;
   }
 
   // ---------- text helpers ----------
@@ -120,7 +224,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   }
 
   function setPillFont(size, weight) {
-    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.font = `${weight} ${size}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
   }
 
   function roundedRect(x, y, w, h, r) {
@@ -161,6 +265,14 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.fill();
     ctx.fillStyle = rgba(opt.color, opt.alpha);
     ctx.fillText(shown, x, y + 0.5);
+    if (opt.strike) {
+      ctx.beginPath();
+      ctx.moveTo(x - w / 2 - 2, y + 0.5);
+      ctx.lineTo(x + w / 2 + 2, y + 0.5);
+      ctx.lineWidth = Math.max(1.2, opt.size * 0.09);
+      ctx.strokeStyle = rgba(opt.color, opt.alpha * 0.9);
+      ctx.stroke();
+    }
   }
 
   // ---------- hit testing ----------
@@ -170,28 +282,43 @@ export function createCanvasView({ canvas, store, hooks }) {
     const k = view.k;
     let best = null, bestD = Infinity;
 
-    for (const r of Object.values(doc.reasons)) {
-      if (r.deleted) continue;
-      const p = worldToScreen(r.x, r.y);
-      const d = Math.hypot(p.x - sx, p.y - sy);
-      if (d <= Math.max(16, 12 * k) && d < bestD) { bestD = d; best = { kind: 'reason', id: r.id }; }
+    if (mode === 'beliefs') {
+      for (const r of Object.values(doc.reasons)) {
+        if (r.deleted) continue;
+        const info = lights.get(r.beliefId);
+        if (!info) continue;
+        const look = reasonLook(info, r);
+        const p = worldToScreen(r.x, r.y);
+        const d = Math.hypot(p.x - sx, p.y - sy);
+        if (d <= Math.max(16, look.rr * k + 2) && d < bestD) { bestD = d; best = { kind: 'reason', id: r.id }; }
+      }
+      if (best) return best;
+    } else {
+      for (const t of Object.values(doc.tasks)) {
+        if (t.deleted) continue;
+        if (!lights.has(t.beliefId)) continue;
+        const p = worldToScreen(t.x, t.y);
+        const d = Math.hypot(p.x - sx, p.y - sy);
+        if (d <= Math.max(16, TASK_R * k + 3) && d < bestD) { bestD = d; best = { kind: 'task', id: t.id }; }
+      }
+      if (best) return best;
     }
-    if (best) return best;
 
     for (const b of Object.values(doc.beliefs)) {
       if (b.deleted) continue;
+      const info = lights.get(b.id);
+      const rr = beliefRadius(info);
       const p = worldToScreen(b.x, b.y);
       const d = Math.hypot(p.x - sx, p.y - sy);
-      if (d <= Math.max(18, BELIEF_R * k) && d < bestD) { bestD = d; best = { kind: 'belief', id: b.id }; }
+      if (d <= Math.max(18, rr * k) && d < bestD) { bestD = d; best = { kind: 'belief', id: b.id }; }
     }
     if (best) return best;
 
     for (const l of Object.values(doc.links)) {
       if (l.deleted) continue;
-      const ra = doc.reasons[l.a], rb = doc.reasons[l.b];
-      if (!ra || !rb || ra.deleted || rb.deleted) continue;
-      if (!store.getBelief(ra.beliefId) || !store.getBelief(rb.beliefId)) continue;
-      const c = linkCurve(ra, rb);
+      const ends = linkEnds(l);
+      if (!ends) continue;
+      const c = curveBetween(ends.ea, ends.eb);
       for (let i = 2; i <= 12; i++) {
         const t = i / 14;
         const p = worldToScreen(quadPoint(c.ax, c.cx, c.bx, t), quadPoint(c.ay, c.cy, c.by, t));
@@ -206,26 +333,52 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.textBaseline = 'middle';
     ctx.direction = 'rtl';
     let hitLabel = null;
+
     for (const b of Object.values(doc.beliefs)) {
       if (b.deleted) continue;
+      const info = lights.get(b.id);
       const p = worldToScreen(b.x, b.y);
-      const y = p.y + Math.max(BELIEF_R * k, 10) + 19;
+      const y = p.y + Math.max(beliefRadius(info) * k, 10) + 19;
       if (pillContains(b.text, p.x, y, 15.5, 700, Math.min(cssW - 40, 260), sx, sy)) {
         hitLabel = { kind: 'belief', id: b.id };
         break;
       }
     }
+
     if (!hitLabel && k >= 0.42) {
-      for (const r of Object.values(doc.reasons)) {
-        if (r.deleted) continue;
-        const info = lights.get(r.beliefId);
-        if (!info) continue;
-        const w = info.weights.get(r.id) || 0.35;
-        const p = worldToScreen(r.x, r.y);
-        const y = p.y + Math.max((5 + 7 * w) * k, 6) + 15;
-        if (pillContains(r.text, p.x, y, 12.5, 500, Math.min(cssW - 40, 190), sx, sy)) {
-          hitLabel = { kind: 'reason', id: r.id };
-          break;
+      if (mode === 'beliefs') {
+        for (const r of Object.values(doc.reasons)) {
+          if (r.deleted) continue;
+          const info = lights.get(r.beliefId);
+          if (!info) continue;
+          const look = reasonLook(info, r);
+          const p = worldToScreen(r.x, r.y);
+          const y = p.y + Math.max(look.rr * k, 6) + 15;
+          if (pillContains(r.text, p.x, y, 12.5, 500, Math.min(cssW - 40, 190), sx, sy)) {
+            hitLabel = { kind: 'reason', id: r.id };
+            break;
+          }
+          if (r.tag && k >= 0.55) {
+            const tc = tagColor(r.tag);
+            if (tc) {
+              const ty = p.y - Math.max(look.rr * k, 6) - 16;
+              if (pillContains(store.tagLabel(r.tag), p.x, ty, 11, 600, 120, sx, sy)) {
+                hitLabel = { kind: 'reason', id: r.id };
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        for (const t of Object.values(doc.tasks)) {
+          if (t.deleted) continue;
+          if (!lights.has(t.beliefId)) continue;
+          const p = worldToScreen(t.x, t.y);
+          const y = p.y + Math.max(TASK_R * k, 6) + 15;
+          if (pillContains(t.text, p.x, y, 13, 500, Math.min(cssW - 40, 210), sx, sy)) {
+            hitLabel = { kind: 'task', id: t.id };
+            break;
+          }
         }
       }
     }
@@ -235,7 +388,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   // ---------- drawing ----------
 
-  function drawStars(minX, maxX, minY, maxY) {
+  function drawStars(theme, minX, maxX, minY, maxY) {
     const k = view.k;
     let cell = 260;
     let guard = 0;
@@ -254,37 +407,93 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (h3 < 0.22) continue;
         const p = worldToScreen((gx + h1) * cell, (gy + h2) * cell);
         const size = 0.8 + h1 * 1.4;
-        ctx.fillStyle = `rgba(182, 202, 255, ${(0.07 + 0.2 * h2).toFixed(3)})`;
+        ctx.fillStyle = rgba(theme.star, 0.07 + 0.2 * h2);
         ctx.fillRect(p.x, p.y, size, size);
       }
     }
   }
 
-  function drawLights(doc, looks, B) {
+  function drawActionAurora() {
+    const T = THEME.action;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    let g = ctx.createRadialGradient(
+      cssW * 0.2, cssH * 0.12, 0,
+      cssW * 0.2, cssH * 0.12, Math.max(cssW, cssH) * 0.8
+    );
+    g.addColorStop(0, 'rgba(68, 232, 186, 0.11)');
+    g.addColorStop(0.45, 'rgba(68, 232, 186, 0.035)');
+    g.addColorStop(1, 'rgba(68, 232, 186, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cssW, cssH);
+    g = ctx.createRadialGradient(
+      cssW * 0.86, cssH * 0.2, 0,
+      cssW * 0.86, cssH * 0.2, Math.max(cssW, cssH) * 0.72
+    );
+    g.addColorStop(0, 'rgba(138, 118, 255, 0.085)');
+    g.addColorStop(0.5, 'rgba(138, 118, 255, 0.028)');
+    g.addColorStop(1, 'rgba(138, 118, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.restore();
+  }
+
+  function drawLights(doc, looks, B) {
+    const T = THEME[mode];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
       if (!b || b.deleted) continue;
       const look = looks.get(bid);
       const eff = look.eff;
-      const R = 110 + 1700 * eff;
+      const R = 90 + 1500 * eff;
       if (b.x + R < B.x0 || b.x - R > B.x1 || b.y + R < B.y0 || b.y - R > B.y1) continue;
-      const a0 = 0.04 + 0.42 * eff + 0.1 * look.pulse;
+      const a0 = 0.035 + 0.42 * eff + 0.1 * look.pulse;
+      const col = mode === 'action' ? mixc(look.color, T.aura, 0.42) : look.color;
       const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, R);
-      g.addColorStop(0, rgba([255, 196, 112], a0));
-      g.addColorStop(0.2, rgba([255, 176, 92], a0 * 0.55));
-      g.addColorStop(0.5, rgba([255, 150, 72], a0 * 0.2));
-      g.addColorStop(1, rgba([255, 140, 60], 0));
+      g.addColorStop(0, rgba(col, a0));
+      g.addColorStop(0.2, rgba(col, a0 * 0.55));
+      g.addColorStop(0.5, rgba(col, a0 * 0.2));
+      g.addColorStop(1, rgba(col, 0));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(b.x, b.y, R, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    if (mode === 'beliefs') {
+      for (const r of Object.values(doc.reasons)) {
+        if (r.deleted) continue;
+        const info = lights.get(r.beliefId);
+        if (!info) continue;
+        const look = reasonLook(info, r);
+        if (!look.growCount) continue;
+        const b = doc.beliefs[r.beliefId];
+        if (!b || b.deleted) continue;
+        const n = Math.min(look.growCount, 8);
+        const R = look.rr * (2.2 + 0.25 * n);
+        if (r.x + R < B.x0 || r.x - R > B.x1 || r.y + R < B.y0 || r.y - R > B.y1) continue;
+        const lookB = looks.get(r.beliefId);
+        const eff = lookB ? lookB.eff : 0;
+        const a0 = (0.05 + 0.035 * n) * (0.35 + 0.65 * look.w) * (0.5 + 0.5 * eff);
+        const g = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, R);
+        g.addColorStop(0, rgba(T.reasonHi, a0));
+        g.addColorStop(0.45, rgba(T.reason, a0 * 0.45));
+        g.addColorStop(1, rgba(T.reason, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, R, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
   function drawBranches(doc, looks, B) {
+    if (mode !== 'beliefs') return;
+    const T = THEME.beliefs;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
@@ -292,94 +501,203 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (r.deleted) continue;
       const info = lights.get(r.beliefId);
       if (!info) continue;
-      const w = info.weights.get(r.id);
-      if (!w) continue;
+      const look = reasonLook(info, r);
       const parent = r.parentId ? doc.reasons[r.parentId] : doc.beliefs[r.beliefId];
       if (!parent || parent.deleted) continue;
       const c = branchCurve(parent, r);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
-      const look = looks.get(r.beliefId);
-      const eff = look ? look.eff : 0;
+      const lookB = looks.get(r.beliefId);
+      const eff = lookB ? lookB.eff : 0;
+      const growB = 1 + 0.1 * Math.min(look.growCount, 8);
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
-      ctx.lineWidth = px(7 + 5 * w);
-      ctx.strokeStyle = rgba(WARM, (0.04 + 0.07 * eff) * (0.4 + 0.6 * w));
+      ctx.lineWidth = px((7 + 5 * look.w) * (1 + 0.1 * Math.min(look.kids, 6)));
+      ctx.strokeStyle = rgba(T.reason, (0.04 + 0.07 * eff) * (0.4 + 0.6 * look.w) * growB);
       ctx.stroke();
-      ctx.lineWidth = px(1.2 + 1.6 * w);
-      ctx.strokeStyle = rgba(WARM_HI, (0.18 + 0.5 * eff) * (0.35 + 0.65 * w));
+      ctx.lineWidth = px((1.2 + 1.6 * look.w) * (1 + 0.1 * Math.min(look.kids, 6)));
+      ctx.strokeStyle = rgba(T.reasonHi, (0.18 + 0.5 * eff) * (0.35 + 0.65 * look.w) * growB);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawActionBranches(doc, looks, B) {
+    if (mode !== 'action') return;
+    const T = THEME.action;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const t of Object.values(doc.tasks)) {
+      if (t.deleted) continue;
+      const b = doc.beliefs[t.beliefId];
+      if (!b || b.deleted || !lights.has(t.beliefId)) continue;
+      const c = branchCurve(b, t);
+      const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
+      const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
+      if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
+      const look = looks.get(t.beliefId);
+      const col = look ? look.color : T.task;
+      ctx.beginPath();
+      ctx.moveTo(c.ax, c.ay);
+      ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
+      ctx.lineWidth = px(t.done ? 6.5 : 4.5);
+      ctx.strokeStyle = rgba(mixc(col, T.aura, 0.3), t.done ? 0.09 : 0.045);
+      ctx.stroke();
+      ctx.lineWidth = px(t.done ? 2 : 1.2);
+      ctx.strokeStyle = rgba(mixc(col, T.taskHi, 0.4), t.done ? 0.42 : 0.15);
       ctx.stroke();
     }
     ctx.restore();
   }
 
   function drawLinks(doc, looks, B) {
+    const T = THEME[mode];
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (const l of Object.values(doc.links)) {
       if (l.deleted) continue;
-      const ra = doc.reasons[l.a], rb = doc.reasons[l.b];
-      if (!ra || !rb || ra.deleted || rb.deleted) continue;
-      if (!lights.has(ra.beliefId) || !lights.has(rb.beliefId)) continue;
-      const c = linkCurve(ra, rb);
+      const ends = linkEnds(l);
+      if (!ends) continue;
+      const c = curveBetween(ends.ea, ends.eb);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
-      const la = looks.get(ra.beliefId), lb = looks.get(rb.beliefId);
+      const ba = store.nodeBeliefId(l.a), bb = store.nodeBeliefId(l.b);
+      const la = ba ? looks.get(ba) : null, lb = bb ? looks.get(bb) : null;
       const eff = ((la ? la.eff : 0) + (lb ? lb.eff : 0)) / 2;
       const isSel = selected && selected.kind === 'link' && selected.id === l.id;
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
       ctx.lineWidth = px(isSel ? 11 : 8);
-      ctx.strokeStyle = rgba([112, 190, 255], 0.045 + 0.05 * eff + (isSel ? 0.06 : 0));
+      ctx.strokeStyle = rgba(T.link, 0.045 + 0.05 * eff + (isSel ? 0.06 : 0));
       ctx.stroke();
       ctx.lineWidth = px(isSel ? 2.4 : 1.5);
-      ctx.strokeStyle = rgba([178, 228, 255], 0.3 + 0.36 * eff + (isSel ? 0.25 : 0));
+      ctx.strokeStyle = rgba(T.linkHi, 0.3 + 0.36 * eff + (isSel ? 0.25 : 0));
       ctx.stroke();
     }
     ctx.restore();
   }
 
   function drawNodes(doc, looks, ts, B) {
+    const T = THEME[mode];
+    const k = view.k;
     ctx.save();
 
-    // reasons
-    for (const r of Object.values(doc.reasons)) {
-      if (r.deleted) continue;
-      const info = lights.get(r.beliefId);
-      if (!info) continue;
-      const w = info.weights.get(r.id);
-      if (!w) continue;
-      if (r.x + 20 < B.x0 || r.x - 20 > B.x1 || r.y + 20 < B.y0 || r.y - 20 > B.y1) continue;
-      const look = looks.get(r.beliefId);
-      const eff = look ? look.eff : 0;
-      const rr = 5 + 7 * w;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, rr, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(WARM, 0.22 + 0.78 * w * (0.3 + 0.7 * eff));
-      ctx.fill();
-      ctx.lineWidth = px(1.2);
-      ctx.strokeStyle = rgba(WARM_HI, 0.12 + 0.55 * w * (0.3 + 0.7 * eff));
-      ctx.stroke();
+    // reasons (beliefs view)
+    if (mode === 'beliefs') {
+      for (const r of Object.values(doc.reasons)) {
+        if (r.deleted) continue;
+        const info = lights.get(r.beliefId);
+        if (!info) continue;
+        const look = reasonLook(info, r);
+        if (r.x + 22 < B.x0 || r.x - 22 > B.x1 || r.y + 22 < B.y0 || r.y - 22 > B.y1) continue;
+        const lookB = looks.get(r.beliefId);
+        const eff = lookB ? lookB.eff : 0;
+        const growB = 1 + 0.12 * Math.min(look.growCount, 8);
+        const rr = look.rr;
 
-      if (selected && selected.kind === 'reason' && selected.id === r.id) {
         ctx.beginPath();
-        ctx.arc(r.x, r.y, rr + px(7), 0, Math.PI * 2);
-        ctx.lineWidth = px(2);
-        ctx.strokeStyle = rgba(CYAN, 0.8);
+        ctx.arc(r.x, r.y, rr, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(WARM, (0.22 + 0.78 * look.w * (0.3 + 0.7 * eff)) * growB);
+        ctx.fill();
+        ctx.lineWidth = px(1.2);
+        ctx.strokeStyle = rgba(WARM_HI, (0.12 + 0.55 * look.w * (0.3 + 0.7 * eff)) * growB);
         ctx.stroke();
+
+        const tc = tagColor(r.tag);
+        if (tc) {
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, rr + px(5), 0, Math.PI * 2);
+          ctx.lineWidth = px(1.6);
+          ctx.setLineDash([px(5), px(4)]);
+          ctx.strokeStyle = rgba(tc, 0.85);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (selected && selected.kind === 'reason' && selected.id === r.id) {
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, rr + px(7), 0, Math.PI * 2);
+          ctx.lineWidth = px(2);
+          ctx.strokeStyle = rgba(T.accent, 0.8);
+          ctx.stroke();
+        }
+        if (linkSource === r.id) {
+          const pulse = 0.55 + 0.35 * Math.sin(ts / 170);
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, rr + px(9), 0, Math.PI * 2);
+          ctx.lineWidth = px(2.2);
+          ctx.strokeStyle = rgba(T.accent, pulse);
+          ctx.stroke();
+        }
       }
-      if (linkSource === r.id) {
-        const pulse = 0.55 + 0.35 * Math.sin(ts / 170);
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, rr + px(9), 0, Math.PI * 2);
-        ctx.lineWidth = px(2.2);
-        ctx.strokeStyle = rgba(CYAN, pulse);
-        ctx.stroke();
+    }
+
+    // tasks (action view)
+    if (mode === 'action') {
+      for (const t of Object.values(doc.tasks)) {
+        if (t.deleted) continue;
+        const look = looks.get(t.beliefId);
+        if (!look) continue;
+        if (t.x + 18 < B.x0 || t.x - 18 > B.x1 || t.y + 18 < B.y0 || t.y - 18 > B.y1) continue;
+        const col = look.color;
+        const r = TASK_R;
+
+        if (t.done) {
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = rgba(col, 0.2);
+          ctx.fill();
+          ctx.lineWidth = px(1.3);
+          ctx.strokeStyle = rgba(mixc(col, T.taskHi, 0.4), 0.45);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(t.x - r * 0.42, t.y + r * 0.02);
+          ctx.lineTo(t.x - r * 0.08, t.y + r * 0.32);
+          ctx.lineTo(t.x + r * 0.46, t.y - r * 0.34);
+          ctx.lineWidth = px(2);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = rgba(T.taskHi, 0.85);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = rgba(mixc(col, T.taskHi, 0.28), 0.85);
+          ctx.fill();
+          ctx.lineWidth = px(1.4);
+          ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.55), 0.9);
+          ctx.stroke();
+        }
+
+        if (t.note && t.note.trim()) {
+          ctx.beginPath();
+          ctx.arc(t.x + r * 0.95, t.y - r * 0.95, Math.max(r * 0.26, px(2.4)), 0, Math.PI * 2);
+          ctx.fillStyle = rgba(T.taskHi, 0.95);
+          ctx.fill();
+        }
+
+        if (selected && selected.kind === 'task' && selected.id === t.id) {
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, r + px(7), 0, Math.PI * 2);
+          ctx.lineWidth = px(2);
+          ctx.strokeStyle = rgba(T.accent, 0.85);
+          ctx.stroke();
+        }
+        if (linkSource === t.id) {
+          const pulse = 0.55 + 0.35 * Math.sin(ts / 170);
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, r + px(9), 0, Math.PI * 2);
+          ctx.lineWidth = px(2.2);
+          ctx.strokeStyle = rgba(T.accent, pulse);
+          ctx.stroke();
+        }
       }
     }
 
@@ -387,40 +705,68 @@ export function createCanvasView({ canvas, store, hooks }) {
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
       if (!b || b.deleted) continue;
-      if (b.x + BELIEF_R + 10 < B.x0 || b.x - BELIEF_R - 10 > B.x1 ||
-          b.y + BELIEF_R + 10 < B.y0 || b.y - BELIEF_R - 10 > B.y1) continue;
+      const info = lights.get(bid);
       const look = looks.get(bid);
       const eff = look.eff;
-      const rim = mixc(COOL, WARM, eff);
-      const core = mixc(COOL_HI, [255, 244, 214], eff);
+      const col = look.color;
+      const R = beliefRadius(info);
+      if (b.x + R + px(12) < B.x0 || b.x - R - px(12) > B.x1 ||
+          b.y + R + px(12) < B.y0 || b.y - R - px(12) > B.y1) continue;
+
       const g = ctx.createRadialGradient(
-        b.x - BELIEF_R * 0.3, b.y - BELIEF_R * 0.35, BELIEF_R * 0.1,
-        b.x, b.y, BELIEF_R
+        b.x - R * 0.3, b.y - R * 0.35, R * 0.1,
+        b.x, b.y, R
       );
-      g.addColorStop(0, rgba(core, 0.78 + 0.22 * eff));
-      g.addColorStop(0.62, rgba(rim, 0.72));
-      g.addColorStop(1, rgba(mixc(rim, [40, 30, 20], 0.45), 0.82));
+      g.addColorStop(0, rgba(mixc(col, [255, 255, 255], 0.58), 0.45 + 0.55 * eff));
+      g.addColorStop(0.6, rgba(col, 0.38 + 0.6 * eff));
+      g.addColorStop(1, rgba(mixc(col, mode === 'action' ? [4, 12, 12] : [8, 8, 14], 0.52), 0.55 + 0.42 * eff));
       ctx.beginPath();
-      ctx.arc(b.x, b.y, BELIEF_R, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, R, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
       ctx.lineWidth = px(1.4);
-      ctx.strokeStyle = rgba(mixc(COOL_HI, WARM_HI, eff), 0.2 + 0.6 * eff);
+      ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.5), 0.22 + 0.6 * eff);
       ctx.stroke();
 
+      if (mode === 'action' && info && info.total > 0) {
+        const ringR = R + px(9);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, ringR, 0, Math.PI * 2);
+        ctx.lineWidth = px(3);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.stroke();
+        if (info.actionsRatio > 0) {
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * info.actionsRatio);
+          ctx.lineWidth = px(3.2);
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = rgba(T.taskHi, 0.9);
+          ctx.stroke();
+        }
+      }
+
       if (look.pulse > 0.01) {
-        const rr = BELIEF_R + px(8) + px(70) * look.pulse;
+        const rr = R + px(8) + px(70) * look.pulse;
         ctx.beginPath();
         ctx.arc(b.x, b.y, rr, 0, Math.PI * 2);
         ctx.lineWidth = px(1.6);
-        ctx.strokeStyle = rgba(WARM_HI, 0.4 * look.pulse);
+        ctx.strokeStyle = rgba(mode === 'action' ? T.taskHi : col, 0.45 * look.pulse);
         ctx.stroke();
       }
+
       if (selected && selected.kind === 'belief' && selected.id === bid) {
         ctx.beginPath();
-        ctx.arc(b.x, b.y, BELIEF_R + px(7), 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, R + px(8), 0, Math.PI * 2);
         ctx.lineWidth = px(2);
-        ctx.strokeStyle = rgba(CYAN, 0.85);
+        ctx.strokeStyle = rgba(T.accent, 0.85);
+        ctx.stroke();
+      }
+      if (linkSource === bid) {
+        const pulse = 0.55 + 0.35 * Math.sin(ts / 170);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, R + px(10), 0, Math.PI * 2);
+        ctx.lineWidth = px(2.4);
+        ctx.strokeStyle = rgba(T.accent, pulse);
         ctx.stroke();
       }
     }
@@ -430,30 +776,68 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawLabels(doc, looks) {
     const k = view.k;
+    const T = THEME[mode];
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    if (k >= 0.42) {
+    if (mode === 'beliefs' && k >= 0.42) {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
-        const w = info.weights.get(r.id) || 0.35;
+        const look = reasonLook(info, r);
         const p = worldToScreen(r.x, r.y);
-        const y = p.y + Math.max((5 + 7 * w) * k, 6) + 15;
-        if (p.x < -120 || p.x > cssW + 120 || y < -30 || y > cssH + 30) continue;
-        const look = looks.get(r.beliefId);
-        const eff = look ? look.eff : 0;
+        const y = p.y + Math.max(look.rr * k, 6) + 15;
+        if (p.x < -140 || p.x > cssW + 140 || y < -30 || y > cssH + 30) continue;
+        const lookB = looks.get(r.beliefId);
+        const eff = lookB ? lookB.eff : 0;
         drawPillText(r.text, p.x, y, {
           size: 12.5,
           weight: 500,
           color: [240, 233, 218],
-          alpha: 0.5 + 0.45 * Math.min(1, 0.4 + w * 0.6 + eff * 0.3),
+          alpha: 0.5 + 0.45 * Math.min(1, 0.4 + look.w * 0.6 + eff * 0.3),
           maxWidth: Math.min(cssW - 40, 190),
           bgAlpha: 0.45,
+          strike: false,
+        });
+        if (r.tag && k >= 0.55) {
+          const tc = tagColor(r.tag);
+          if (tc) {
+            const ty = p.y - Math.max(look.rr * k, 6) - 16;
+            drawPillText(store.tagLabel(r.tag), p.x, ty, {
+              size: 11,
+              weight: 600,
+              color: tc,
+              alpha: 0.95,
+              maxWidth: 120,
+              bgAlpha: 0.62,
+              strike: false,
+            });
+          }
+        }
+      }
+    }
+
+    if (mode === 'action' && k >= 0.42) {
+      for (const t of Object.values(doc.tasks)) {
+        if (t.deleted) continue;
+        const look = looks.get(t.beliefId);
+        if (!look) continue;
+        const p = worldToScreen(t.x, t.y);
+        const y = p.y + Math.max(TASK_R * k, 6) + 15;
+        if (p.x < -140 || p.x > cssW + 140 || y < -30 || y > cssH + 30) continue;
+        const col = t.done ? mixc(look.color, [170, 186, 186], 0.6) : mixc(look.color, [255, 255, 255], 0.6);
+        drawPillText(t.text, p.x, y, {
+          size: 13,
+          weight: 500,
+          color: col,
+          alpha: t.done ? 0.45 : 0.92,
+          maxWidth: Math.min(cssW - 40, 210),
+          bgAlpha: t.done ? 0.3 : 0.5,
+          strike: t.done,
         });
       }
     }
@@ -461,20 +845,22 @@ export function createCanvasView({ canvas, store, hooks }) {
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
       if (!b || b.deleted) continue;
-      const p = worldToScreen(b.x, b.y);
-      const y = p.y + Math.max(BELIEF_R * k, 10) + 19;
-      if (p.x < -160 || p.x > cssW + 160 || y < -40 || y > cssH + 40) continue;
+      const info = lights.get(bid);
       const look = looks.get(bid);
-      const eff = look.eff;
+      const p = worldToScreen(b.x, b.y);
+      const y = p.y + Math.max(beliefRadius(info) * k, 10) + 19;
+      if (p.x < -180 || p.x > cssW + 180 || y < -40 || y > cssH + 40) continue;
       drawPillText(b.text, p.x, y, {
         size: 15.5,
         weight: 700,
-        color: [255, 240, 214],
-        alpha: 0.72 + 0.28 * eff,
+        color: mixc(look.color, [255, 255, 255], 0.74),
+        alpha: 0.72 + 0.28 * look.eff,
         maxWidth: Math.min(cssW - 40, 260),
         bgAlpha: 0.6,
+        strike: false,
       });
     }
+
     ctx.restore();
   }
 
@@ -491,12 +877,13 @@ export function createCanvasView({ canvas, store, hooks }) {
     rafId = 0;
     if (destroyed) return;
     renderNow(ts);
-    if (pulses.size > 0 || linkSource) scheduleFrame();
+    if (pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
     if (hooks.onFrame) hooks.onFrame();
   }
 
   function renderNow(ts) {
     if (!cssW || !cssH) return;
+    const T = THEME[mode];
     const k = view.k;
     const doc = store.getDoc();
 
@@ -509,8 +896,10 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (t >= 1) pulses.delete(bid);
         else pulse = Math.sin(Math.PI * t) * (1 - t * 0.45);
       }
-      const base = info.brightness;
-      looks.set(bid, { base, pulse, eff: clamp(base + (1 - base) * 0.35 * pulse, 0, 1) });
+      const base = mode === 'action' ? info.actionGlow : info.brightness;
+      const eff = clamp(base + (1 - base) * 0.35 * pulse, 0, 1);
+      const color = animColor(bid, store.rankColor(info.rank), ts);
+      looks.set(bid, { base, pulse, eff, rank: info.rank, color });
     }
 
     const halfW = cssW / 2 / k, halfH = cssH / 2 / k;
@@ -524,10 +913,11 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = BG;
+    ctx.fillStyle = T.bg;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    drawStars(B.x0, B.x1, B.y0, B.y1);
+    if (mode === 'action') drawActionAurora();
+    drawStars(T, B.x0, B.x1, B.y0, B.y1);
 
     ctx.setTransform(
       dpr * k, 0, 0, dpr * k,
@@ -536,7 +926,8 @@ export function createCanvasView({ canvas, store, hooks }) {
     );
 
     drawLights(doc, looks, B);
-    drawBranches(doc, looks, B);
+    if (mode === 'beliefs') drawBranches(doc, looks, B);
+    else drawActionBranches(doc, looks, B);
     drawLinks(doc, looks, B);
     drawNodes(doc, looks, ts, B);
     drawLabels(doc, looks);
@@ -564,8 +955,19 @@ export function createCanvasView({ canvas, store, hooks }) {
     requestRender();
   }
 
-  function beginLink(reasonId) {
-    linkSource = reasonId;
+  function setMode(next) {
+    if (next !== 'beliefs' && next !== 'action') return;
+    if (mode === next) return;
+    mode = next;
+    if (selected && !isKindInMode(selected.kind)) {
+      selected = null;
+      if (hooks.onSelectionChange) hooks.onSelectionChange(null);
+    }
+    requestRender();
+  }
+
+  function beginLink(nodeId) {
+    linkSource = nodeId;
     canvas.style.cursor = 'crosshair';
     if (hooks.onLinkModeChange) hooks.onLinkModeChange(true);
     requestRender();
@@ -580,20 +982,28 @@ export function createCanvasView({ canvas, store, hooks }) {
   }
 
   function getAnchorScreen(kind, id) {
-    const k = view.k;
-    if (kind === 'belief' || kind === 'reason') {
+    if (kind === 'belief' || kind === 'reason' || kind === 'task') {
+      if (!isKindInMode(kind)) return null;
       const e = store.getEntity(kind, id);
       if (!e) return null;
       const p = worldToScreen(e.x, e.y);
-      const rWorld = kind === 'belief' ? BELIEF_R : 12;
-      return { x: p.x, y: p.y - Math.max(rWorld * k, 12) - 12 };
+      let rWorld = 12;
+      if (kind === 'belief') {
+        rWorld = beliefRadius(lights.get(id));
+      } else if (kind === 'reason') {
+        const info = lights.get(e.beliefId);
+        rWorld = info ? reasonLook(info, e).rr : 12;
+      } else {
+        rWorld = TASK_R;
+      }
+      return { x: p.x, y: p.y - Math.max(rWorld * view.k, 12) - 12 };
     }
     if (kind === 'link') {
       const l = store.getLink(id);
       if (!l) return null;
-      const ra = store.getReason(l.a), rb = store.getReason(l.b);
-      if (!ra || !rb) return null;
-      const c = linkCurve(ra, rb);
+      const ends = linkEnds(l);
+      if (!ends) return null;
+      const c = curveBetween(ends.ea, ends.eb);
       const p = worldToScreen(quadPoint(c.ax, c.cx, c.bx, 0.5), quadPoint(c.ay, c.cy, c.by, 0.5));
       return { x: p.x, y: p.y - 12 };
     }
@@ -627,8 +1037,15 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     if (hit.kind === 'belief') {
       list.push(entity);
-      for (const r of store.listReasons(entity.id)) list.push(r);
-    } else {
+      if (mode === 'beliefs') {
+        for (const r of store.listReasons(entity.id)) list.push(r);
+      } else {
+        const doc = store.getDoc();
+        for (const t of Object.values(doc.tasks)) {
+          if (!t.deleted && t.beliefId === entity.id) list.push(t);
+        }
+      }
+    } else if (hit.kind === 'reason') {
       const reasons = store.listReasons(entity.beliefId);
       const kids = new Map();
       for (const r of reasons) {
@@ -646,6 +1063,8 @@ export function createCanvasView({ canvas, store, hooks }) {
         const ch = kids.get(cur.id);
         if (ch) for (const c of ch) stack.push(c);
       }
+    } else {
+      list.push(entity);
     }
 
     drag = {
@@ -735,7 +1154,8 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     if (!pendingDown.moved && Math.hypot(dx, dy) > 5) {
       pendingDown.moved = true;
-      if (pendingDown.hit && (pendingDown.hit.kind === 'belief' || pendingDown.hit.kind === 'reason')) {
+      if (pendingDown.hit &&
+          (pendingDown.hit.kind === 'belief' || pendingDown.hit.kind === 'reason' || pendingDown.hit.kind === 'task')) {
         select(pendingDown.hit);
         startDrag(pendingDown.hit);
       } else {
@@ -801,23 +1221,23 @@ export function createCanvasView({ canvas, store, hooks }) {
     const key = hit ? hit.kind + ':' + hit.id : 'empty';
 
     if (linkSource) {
-      const src = linkSource;
-      if (hit && hit.kind === 'reason') {
+      if (hit && hit.kind !== 'link') {
+        const src = linkSource;
         linkSource = null;
         canvas.style.cursor = '';
         if (hit.id !== src) {
           const l = store.addLink(src, hit.id);
           if (l) select({ kind: 'link', id: l.id });
-          else select({ kind: 'reason', id: src });
+          else select(hit);
         } else {
-          select({ kind: 'reason', id: src });
+          select(hit);
         }
         if (hooks.onLinkModeChange) hooks.onLinkModeChange(false);
         lastTap = null;
         requestRender();
         return;
       }
-      if (hit && hit.kind !== 'reason') {
+      if (hit && hit.kind === 'link') {
         lastTap = null;
         return;
       }
@@ -836,6 +1256,16 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (isDouble && hit && hit.kind === 'belief') {
       lastTap = null;
       if (hooks.onOpenBelief) hooks.onOpenBelief(hit.id);
+      return;
+    }
+    if (isDouble && hit && hit.kind === 'reason') {
+      lastTap = null;
+      if (hooks.onOpenReasonText) hooks.onOpenReasonText(hit.id);
+      return;
+    }
+    if (isDouble && hit && hit.kind === 'task') {
+      lastTap = null;
+      if (hooks.onToggleTask) hooks.onToggleTask(hit.id);
       return;
     }
     if (isDouble && !hit) {
@@ -891,6 +1321,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     requestRender,
     pulse,
     setLights,
+    setMode,
     getSelection: () => selected,
     clearSelection,
     selectById,

@@ -24,6 +24,10 @@
       <span class="brand-dot" aria-hidden="true"></span>
       <span>نور باورها</span>
     </div>
+    <div class="view-switch" role="tablist" aria-label="نما">
+      <button type="button" role="tab" data-mode="beliefs" class="active" aria-selected="true">باورها</button>
+      <button type="button" role="tab" data-mode="action" aria-selected="false">عمل</button>
+    </div>
     <div class="top-actions">
       <button id="sync-dot" class="sync-dot off" type="button" aria-label="وضعیت همگام‌سازی" title="همگام‌سازی خاموش است"></button>
       <button id="btn-settings" class="icon-btn" type="button" aria-label="تنظیمات" title="تنظیمات">
@@ -42,6 +46,7 @@
     <p>دوبار روی فضای خالی بزن یا «باور تازه» را انتخاب کن.</p>
     <p>زیر هر باور هرچه دلیل بیاوری، نورش بیشتر و بیشتر می‌شود.</p>
     <p>دوبار روی خودِ باور بزن تا وارد دنیای عملش شوی.</p>
+    <p>روی دلیل طولانی دوبار بزن تا کاملش را بخوانی؛ با «نشان» هم آگاهی، باور یا شهود را از هم جدا کن.</p>
   </div>
 
   <button id="btn-add-belief" class="fab" type="button">+ باور تازه</button>
@@ -58,7 +63,7 @@
   </div>
 
   <div id="link-hint" class="link-hint hidden" role="status">
-    <span>دلیل مقصد را انتخاب کن</span>
+    <span>گرهٔ مقصد را انتخاب کن</span>
     <button id="link-cancel" class="btn small" type="button">لغو</button>
   </div>
 
@@ -73,17 +78,35 @@
           بازگشت
         </button>
         <div class="world-title-wrap">
-          <div class="world-kicker">دنیای عمل</div>
+          <div class="world-kicker">میدان عمل</div>
           <h1 id="world-title" class="world-title"></h1>
         </div>
       </header>
-      <div class="world-lightbar" aria-hidden="true"><span id="world-lightfill"></span></div>
+      <div class="world-rank">
+        <span id="world-rank-text" class="rank-chip">رتبهٔ ۰ از ۱۰</span>
+        <div class="world-lightbar" aria-hidden="true"><span id="world-lightfill"></span></div>
+      </div>
+      <p id="world-rank-hint" class="world-rank-hint"></p>
+      <section class="inspire">
+        <label class="q-label" for="world-inspiration">دریافت‌ها و الهاماتم</label>
+        <textarea id="world-inspiration" class="q-answer" rows="2" placeholder="هر چه این باور و احساس در تو برانگیخت…"></textarea>
+      </section>
       <div id="world-questions"></div>
       <div class="world-more">
         <button id="world-add-question" class="btn" type="button">+ سؤال دیگر</button>
       </div>
     </div>
   </section>
+
+  <div id="tag-picker" class="tag-picker hidden" role="dialog" aria-label="نشان دلیل"></div>
+
+  <div id="reader" class="reader hidden" role="dialog" aria-label="متن کامل دلیل">
+    <div class="reader-head">
+      <span id="reader-tag" class="reader-tag hidden"></span>
+      <button id="reader-close" class="reader-close" type="button" aria-label="بستن متن">×</button>
+    </div>
+    <div id="reader-text" class="reader-text"></div>
+  </div>
 
   <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet-panel">
@@ -138,17 +161,20 @@
             <input id="import-json" type="file" accept="application/json,.json">
           </label>
         </div>
-        <p class="hint">فایلی که خروجی می‌گیری همهٔ باورها، دلیل‌ها و نوشته‌های دنیای عمل را دارد.</p>
+        <p class="hint">فایلی که خروجی می‌گیری همهٔ باورها، دلیل‌ها، کارها و نوشته‌های میدان عمل را دارد.</p>
       </section>
 
       <section>
         <h3>راهنما</h3>
         <ul class="help">
           <li>دوبار روی فضای خالی بزن (یا «باور تازه» را بزن) تا باور جدید بسازی.</li>
-          <li>هر گره را انتخاب کن تا دکمه‌های «افزودن دلیل»، «اتصال» و… بیاید.</li>
-          <li>هرچه دلیل و دلیلِ زیرِ دلیل و اتصال بیشتر باشد، نور باور بیشتر می‌شود.</li>
+          <li>هر گره را انتخاب کن تا دکمه‌های «افزودن دلیل»، «اتصال»، «نشان» و… بیاید.</li>
+          <li>هر دلیل که شاخه می‌گیرد بزرگ‌تر و پرنورتر می‌شود؛ هرچه دلیل و اتصال بیشتر باشد، نور و رتبهٔ باور بالاتر می‌رود (طیف ۱۰ رنگ).</li>
+          <li>با «اتصال» هر گره را می‌توانی به هر باور، دلیل یا کار دیگری وصل کنی.</li>
+          <li>دوبار روی دلیل بزن تا متن کاملش را بخوانی؛ دوبار روی باور: میدان عملش.</li>
+          <li>در میدان عمل، برای هر سؤال کارهای تیک‌دار بنویس؛ با اینتر کار بعدی را اضافه کن. تیک‌زدن کارها باور را بزرگ‌تر می‌کند و ۱۰ از ۱۰ یعنی همهٔ کارها انجام شده و دلیل‌ها کافی‌اند.</li>
+          <li>در نمای «عمل» بالا، همان باورها با کارهایشان دیده می‌شوند؛ دوبار روی کار، تیک می‌خورد.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>
-          <li>دوبار روی خودِ باور بزن تا دنیای عملش باز شود.</li>
         </ul>
       </section>
     </div>

@@ -1,4 +1,4 @@
-// Belief Light — data, saving, merging and light calculation
+// Belief Light — data, saving, merging and light/rank calculation
 
 const DATA_KEY = 'belief-light:data';
 const VIEW_KEY = 'belief-light:view';
@@ -11,10 +11,60 @@ export const FIXED_QUESTIONS = [
   { id: 'breathe', text: 'چطور نفس می‌کشیدی؟' },
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers'];
+export const REASON_TAGS = [
+  { id: '', label: 'بدون نشان' },
+  { id: 'agahi', label: 'آگاهی' },
+  { id: 'bavar', label: 'باور' },
+  { id: 'shohud', label: 'شهود' },
+];
+
+// طيف نور: از سرخِ کم‌فرکانس تا بنفشِ روشنِ پرفرکانس
+export const SPECTRUM = [
+  [255, 92, 60],
+  [255, 128, 44],
+  [255, 170, 48],
+  [255, 214, 72],
+  [196, 240, 94],
+  [96, 232, 156],
+  [70, 224, 224],
+  [92, 180, 255],
+  [140, 132, 255],
+  [232, 196, 255],
+];
+
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
-const HALF_SATURATION = 8;
+const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
+const REASONS_K = 4;       // شیب نزدیک‌شدن دلیل‌ها به ۸
+const ACTIONS_SCALE = 2;   // عمل‌کردن به کارها ۲ نمرهٔ آخر را می‌آورد
+
+export function faNum(value) {
+  const map = '۰۱۲۳۴۵۶۷۸۹';
+  return String(value).replace(/\d/g, (d) => map[Number(d)]);
+}
+
+export function rankColor(rank) {
+  const t = (Math.max(0, Math.min(10, Number(rank) || 0)) / 10) * (SPECTRUM.length - 1);
+  const i = Math.min(SPECTRUM.length - 2, Math.floor(t));
+  const f = t - i;
+  const a = SPECTRUM[i], b = SPECTRUM[i + 1];
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * f),
+    Math.round(a[1] + (b[1] - a[1]) * f),
+    Math.round(a[2] + (b[2] - a[2]) * f),
+  ];
+}
+
+export function rankLabel(rank) {
+  const n = Math.round(Math.max(0, Math.min(10, Number(rank) || 0)));
+  return 'رتبهٔ ' + faNum(n) + ' از ۱۰';
+}
+
+export function tagLabel(tag) {
+  const found = REASON_TAGS.find((t) => t.id === tag);
+  return found ? found.label : 'بدون نشان';
+}
 
 let doc = loadDoc();
 let view = loadView();
@@ -32,7 +82,10 @@ export function uid(prefix) {
 }
 
 function emptyDoc() {
-  return { version: 1, updatedAt: Date.now(), beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {} };
+  return {
+    version: 1, updatedAt: Date.now(),
+    beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
+  };
 }
 
 function normalizeDoc(input) {
@@ -135,14 +188,43 @@ export function getLink(id) {
   return isLive(l) ? l : null;
 }
 
+export function getTask(id) {
+  const t = doc.tasks[id];
+  return isLive(t) ? t : null;
+}
+
+export function getNode(id) {
+  if (doc.beliefs[id] && !doc.beliefs[id].deleted) return doc.beliefs[id];
+  if (doc.reasons[id] && !doc.reasons[id].deleted) return doc.reasons[id];
+  if (doc.tasks[id] && !doc.tasks[id].deleted) return doc.tasks[id];
+  return null;
+}
+
+export function nodeKind(id) {
+  if (doc.beliefs[id] && !doc.beliefs[id].deleted) return 'belief';
+  if (doc.reasons[id] && !doc.reasons[id].deleted) return 'reason';
+  if (doc.tasks[id] && !doc.tasks[id].deleted) return 'task';
+  return null;
+}
+
+export function nodeBeliefId(id) {
+  if (doc.beliefs[id] && !doc.beliefs[id].deleted) return id;
+  const r = doc.reasons[id];
+  if (r && !r.deleted && doc.beliefs[r.beliefId] && !doc.beliefs[r.beliefId].deleted) return r.beliefId;
+  const t = doc.tasks[id];
+  if (t && !t.deleted && doc.beliefs[t.beliefId] && !doc.beliefs[t.beliefId].deleted) return t.beliefId;
+  return null;
+}
+
 export function getEntity(kind, id) {
   if (kind === 'belief') return getBelief(id);
   if (kind === 'reason') return getReason(id);
+  if (kind === 'task') return getTask(id);
   if (kind === 'link') return getLink(id);
   return null;
 }
 
-// ---------- mutations ----------
+// ---------- beliefs & reasons ----------
 
 export function createBelief(text, x, y) {
   const now = Date.now();
@@ -160,6 +242,16 @@ export function setText(kind, id, text) {
   if (!clean || clean === e.text) return;
   e.text = clean;
   e.updatedAt = Date.now();
+  changed('change');
+}
+
+export function setReasonTag(id, tag) {
+  const r = doc.reasons[id];
+  if (!isLive(r)) return;
+  const valid = REASON_TAGS.some((t) => t.id === tag) ? tag : '';
+  if ((r.tag || '') === valid) return;
+  r.tag = valid;
+  r.updatedAt = Date.now();
   changed('change');
 }
 
@@ -181,6 +273,7 @@ export function deleteBelief(id) {
   const b = doc.beliefs[id];
   if (!isLive(b)) return;
   const now = Date.now();
+
   const deadReasonIds = new Set();
   for (const r of Object.values(doc.reasons)) {
     if (r.beliefId === id) {
@@ -188,8 +281,18 @@ export function deleteBelief(id) {
       if (!r.deleted) { r.deleted = true; r.updatedAt = now; }
     }
   }
+  const deadTaskIds = new Set();
+  for (const t of Object.values(doc.tasks)) {
+    if (t.beliefId === id) {
+      deadTaskIds.add(t.id);
+      if (!t.deleted) { t.deleted = true; t.updatedAt = now; }
+    }
+  }
   for (const l of Object.values(doc.links)) {
-    if (!l.deleted && (deadReasonIds.has(l.a) || deadReasonIds.has(l.b))) {
+    if (l.deleted) continue;
+    if (l.a === id || l.b === id ||
+        deadReasonIds.has(l.a) || deadReasonIds.has(l.b) ||
+        deadTaskIds.has(l.a) || deadTaskIds.has(l.b)) {
       l.deleted = true;
       l.updatedAt = now;
     }
@@ -200,6 +303,9 @@ export function deleteBelief(id) {
   for (const a of Object.values(doc.answers)) {
     if (a.beliefId === id && !a.deleted) { a.deleted = true; a.updatedAt = now; }
   }
+  const insp = doc.inspirations[id];
+  if (insp && !insp.deleted) { insp.deleted = true; insp.updatedAt = now; }
+
   b.deleted = true;
   b.updatedAt = now;
   changed('change');
@@ -209,6 +315,7 @@ export function deleteReason(id) {
   const r = doc.reasons[id];
   if (!isLive(r)) return;
   const now = Date.now();
+
   const childrenByParent = new Map();
   for (const x of Object.values(doc.reasons)) {
     if (x.deleted) continue;
@@ -242,17 +349,19 @@ export function addReason(beliefId, parentId, text, x, y) {
   const now = Date.now();
   const r = {
     id: uid('r'), beliefId, parentId: parentId || null, text: text.trim(),
-    x, y, createdAt: now, updatedAt: now, deleted: false,
+    tag: '', x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.reasons[r.id] = r;
   changed('change', { pulseBeliefs: [beliefId] });
   return r;
 }
 
+// ---------- links between any two nodes (باور/دلیل/کار) ----------
+
 export function addLink(a, b) {
   if (!a || !b || a === b) return null;
-  const ra = getReason(a), rb = getReason(b);
-  if (!ra || !rb) return null;
+  const na = getNode(a), nb = getNode(b);
+  if (!na || !nb) return null;
   const low = a < b ? a : b, high = a < b ? b : a;
   for (const l of Object.values(doc.links)) {
     if (l.deleted) continue;
@@ -262,7 +371,11 @@ export function addLink(a, b) {
   const now = Date.now();
   const l = { id: uid('l'), a: low, b: high, createdAt: now, updatedAt: now, deleted: false };
   doc.links[l.id] = l;
-  changed('change', { pulseBeliefs: [ra.beliefId, rb.beliefId] });
+  const pulses = new Set();
+  const ba = nodeBeliefId(a), bb = nodeBeliefId(b);
+  if (ba) pulses.add(ba);
+  if (bb) pulses.add(bb);
+  changed('change', { pulseBeliefs: [...pulses] });
   return l;
 }
 
@@ -272,14 +385,14 @@ export function deleteLink(id) {
   const now = Date.now();
   l.deleted = true;
   l.updatedAt = now;
-  const pulses = [];
-  const ra = doc.reasons[l.a], rb = doc.reasons[l.b];
-  if (ra) pulses.push(ra.beliefId);
-  if (rb) pulses.push(rb.beliefId);
-  changed('change', { pulseBeliefs: pulses });
+  const pulses = new Set();
+  const ba = nodeBeliefId(l.a), bb = nodeBeliefId(l.b);
+  if (ba) pulses.add(ba);
+  if (bb) pulses.add(bb);
+  changed('change', { pulseBeliefs: [...pulses] });
 }
 
-// ---------- action world: prompts and answers ----------
+// ---------- action world: prompts, tasks and inspiration ----------
 
 export function getPrompts(beliefId) {
   const extra = Object.values(doc.prompts)
@@ -313,7 +426,21 @@ export function deletePrompt(id) {
   p.updatedAt = now;
   const ans = doc.answers[p.beliefId + '::' + p.id];
   if (ans && !ans.deleted) { ans.deleted = true; ans.updatedAt = now; }
-  changed('prompt');
+  const deadTasks = new Set();
+  for (const t of Object.values(doc.tasks)) {
+    if (t.beliefId === p.beliefId && t.key === p.id && !t.deleted) {
+      t.deleted = true;
+      t.updatedAt = now;
+      deadTasks.add(t.id);
+    }
+  }
+  for (const l of Object.values(doc.links)) {
+    if (!l.deleted && (deadTasks.has(l.a) || deadTasks.has(l.b))) {
+      l.deleted = true;
+      l.updatedAt = now;
+    }
+  }
+  changed('task', { pulseBeliefs: [p.beliefId] });
 }
 
 export function getAnswer(beliefId, key) {
@@ -337,13 +464,105 @@ export function setAnswer(beliefId, key, text) {
   changed('answer');
 }
 
-// ---------- light ----------
+export function listTasks(beliefId, key) {
+  return Object.values(doc.tasks)
+    .filter((t) => isLive(t) && t.beliefId === beliefId && t.key === key)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function addTask(beliefId, key, text) {
+  const belief = getBelief(beliefId);
+  if (!belief) return null;
+  const now = Date.now();
+
+  let n = 0;
+  for (const t of Object.values(doc.tasks)) {
+    if (isLive(t) && t.beliefId === beliefId) n++;
+  }
+  const angle = -Math.PI / 2 + n * 2.399963229728653;
+  const dist = 125 + Math.floor(n / 6) * 55;
+  const x = belief.x + Math.cos(angle) * dist;
+  const y = belief.y + Math.sin(angle) * dist;
+
+  const t = {
+    id: uid('t'), beliefId, key: String(key || ''), text: String(text || '').trim(),
+    done: false, note: '', x, y, createdAt: now, updatedAt: now, deleted: false,
+  };
+  doc.tasks[t.id] = t;
+  changed('task', { pulseBeliefs: [beliefId] });
+  return t;
+}
+
+export function toggleTask(id) {
+  const t = doc.tasks[id];
+  if (!isLive(t)) return;
+  t.done = !t.done;
+  t.updatedAt = Date.now();
+  changed('task', { pulseBeliefs: [t.beliefId] });
+}
+
+export function setTaskText(id, text) {
+  const t = doc.tasks[id];
+  if (!isLive(t)) return;
+  const clean = String(text || '').replace(/\n$/, '');
+  if (t.text === clean) return;
+  t.text = clean;
+  t.updatedAt = Date.now();
+  changed('task');
+}
+
+export function setTaskNote(id, note) {
+  const t = doc.tasks[id];
+  if (!isLive(t)) return;
+  if (t.note === note) return;
+  t.note = note;
+  t.updatedAt = Date.now();
+  changed('task');
+}
+
+export function deleteTask(id) {
+  const t = doc.tasks[id];
+  if (!isLive(t)) return;
+  const now = Date.now();
+  t.deleted = true;
+  t.updatedAt = now;
+  for (const l of Object.values(doc.links)) {
+    if (!l.deleted && (l.a === id || l.b === id)) { l.deleted = true; l.updatedAt = now; }
+  }
+  changed('task', { pulseBeliefs: [t.beliefId] });
+}
+
+export function getInspiration(beliefId) {
+  const n = doc.inspirations[beliefId];
+  return n && !n.deleted ? n.text || '' : '';
+}
+
+export function setInspiration(beliefId, text) {
+  const now = Date.now();
+  let n = doc.inspirations[beliefId];
+  if (!n) {
+    n = { id: beliefId, text, updatedAt: now, deleted: false };
+    doc.inspirations[beliefId] = n;
+  } else {
+    if (n.text === text && !n.deleted) return;
+    n.text = text;
+    n.deleted = false;
+    n.updatedAt = now;
+  }
+  changed('inspiration');
+}
+
+// ---------- light & rank ----------
 
 export function computeLights() {
   const lights = new Map();
   for (const b of Object.values(doc.beliefs)) {
     if (b.deleted) continue;
-    lights.set(b.id, { brightness: 0, score: 0, reasonCount: 0, linkCount: 0, weights: new Map() });
+    lights.set(b.id, {
+      brightness: 0, rank: 0, reasonsRank: 0, actionPart: 0, actionsRatio: 0,
+      done: 0, total: 0, score: 0, actionGlow: 0,
+      weights: new Map(), reasonKids: new Map(), reasonLinks: new Map(),
+    });
   }
 
   const children = new Map();
@@ -354,6 +573,10 @@ export function computeLights() {
     if (!children.has(key)) children.set(key, []);
     children.get(key).push(r);
   }
+  const kidCount = new Map();
+  for (const [key, arr] of children) {
+    if (key.startsWith('r:')) kidCount.set(key.slice(2), arr.length);
+  }
 
   for (const [bid, info] of lights) {
     const stack = [];
@@ -363,36 +586,49 @@ export function computeLights() {
       const w = DEPTH_WEIGHT[Math.min(item.depth, DEPTH_WEIGHT.length - 1)];
       info.weights.set(item.r.id, w);
       info.score += w;
-      info.reasonCount++;
       const kids = children.get('r:' + item.r.id);
       if (kids) for (const k of kids) stack.push({ r: k, depth: item.depth + 1 });
     }
-    // safety for orphans (a reason whose parent was removed concurrently)
     for (const r of Object.values(doc.reasons)) {
       if (r.deleted || r.beliefId !== bid || info.weights.has(r.id)) continue;
       info.weights.set(r.id, 0.5);
       info.score += 0.5;
-      info.reasonCount++;
     }
   }
 
+  const reasonLinkCount = new Map();
   for (const l of Object.values(doc.links)) {
     if (l.deleted) continue;
-    const ra = doc.reasons[l.a], rb = doc.reasons[l.b];
-    if (!ra || !rb || ra.deleted || rb.deleted) continue;
+    const ba = nodeBeliefId(l.a), bb = nodeBeliefId(l.b);
     const targets = new Set();
-    const ia = lights.get(ra.beliefId), ib = lights.get(rb.beliefId);
-    if (ia && ia.weights.has(ra.id)) targets.add(ra.beliefId);
-    if (ib && ib.weights.has(rb.id)) targets.add(rb.beliefId);
+    if (ba && lights.has(ba)) targets.add(ba);
+    if (bb && lights.has(bb)) targets.add(bb);
     for (const bid of targets) {
-      const info = lights.get(bid);
-      info.score += LINK_WEIGHT;
-      info.linkCount++;
+      lights.get(bid).score += LINK_WEIGHT;
     }
+    if (doc.reasons[l.a] && !doc.reasons[l.a].deleted) reasonLinkCount.set(l.a, (reasonLinkCount.get(l.a) || 0) + 1);
+    if (doc.reasons[l.b] && !doc.reasons[l.b].deleted) reasonLinkCount.set(l.b, (reasonLinkCount.get(l.b) || 0) + 1);
   }
 
-  for (const info of lights.values()) {
-    info.brightness = info.score / (info.score + HALF_SATURATION);
+  for (const t of Object.values(doc.tasks)) {
+    if (t.deleted) continue;
+    const info = lights.get(t.beliefId);
+    if (!info) continue;
+    info.total++;
+    if (t.done) info.done++;
+  }
+
+  for (const [bid, info] of lights) {
+    for (const rid of info.weights.keys()) {
+      if (kidCount.has(rid)) info.reasonKids.set(rid, kidCount.get(rid));
+      if (reasonLinkCount.has(rid)) info.reasonLinks.set(rid, reasonLinkCount.get(rid));
+    }
+    info.reasonsRank = REASONS_SCALE * (1 - Math.exp(-info.score / REASONS_K));
+    info.actionsRatio = info.total > 0 ? info.done / info.total : 0;
+    info.actionPart = ACTIONS_SCALE * info.actionsRatio;
+    info.rank = Math.max(0, Math.min(10, info.reasonsRank + info.actionPart));
+    info.brightness = info.rank / 10;
+    info.actionGlow = info.done / (info.done + 3);
   }
   return lights;
 }
@@ -403,7 +639,7 @@ export function mergeDocs(a, b) {
   const local = normalizeDoc(a), remote = normalizeDoc(b);
   const out = emptyDoc();
   out.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
-  let localGains = false;   // merged has something local lacked (it came from remote)
+  let localGains = false;   // merged has something local lacked (came from remote)
   let remoteGains = false;  // merged has something remote lacked (needs pushing)
 
   for (const name of COLLECTIONS) {

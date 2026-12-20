@@ -1,4 +1,4 @@
-// Belief Light — wiring the canvas, toolbars, composer, settings and action world
+// Belief Light — wiring the canvases, toolbars, composer, reader, settings and action world
 
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -22,11 +22,20 @@ const confirmText = $('confirm-text');
 const confirmOk = $('confirm-ok');
 const confirmCancel = $('confirm-cancel');
 const toastEl = $('toast');
+const tagPickerEl = $('tag-picker');
+const readerEl = $('reader');
+const readerTagEl = $('reader-tag');
+const readerTextEl = $('reader-text');
+const readerClose = $('reader-close');
+const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
 
 let lights = store.computeLights();
+let mode = 'beliefs';
 let composerState = null;
 let confirmResolve = null;
 let toastTimer = 0;
+let readerId = null;
+let tagPickerId = null;
 
 const actionWorld = createActionWorld();
 
@@ -35,11 +44,19 @@ const cv = createCanvasView({
   store,
   hooks: {
     onSelectionChange(sel) {
+      if (readerId) closeReader(false);
+      if (tagPickerId) closeTagPicker();
       if (sel) showToolbar(sel);
       else hideToolbar();
     },
     onOpenBelief(id) {
       openWorldFor(id);
+    },
+    onOpenReasonText(id) {
+      openReader(id);
+    },
+    onToggleTask(id) {
+      store.toggleTask(id);
     },
     onCreateBelief(worldPoint) {
       openComposer({
@@ -108,6 +125,31 @@ async function askDelete(message, action) {
   }
 }
 
+// ---------- mode switch ----------
+
+function setMode(next) {
+  if (next !== 'beliefs' && next !== 'action') return;
+  if (mode === next) return;
+  mode = next;
+  for (const b of viewSwitchBtns) {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  closeReader(false);
+  closeTagPicker();
+  if (composerState) closeComposer(false);
+  cv.clearSelection();
+  cv.setMode(mode);
+  canvasEl.setAttribute('aria-label', mode === 'action' ? 'میدان عمل' : 'بوم باورها');
+  updateIntro();
+  cv.requestRender();
+}
+
+for (const b of viewSwitchBtns) {
+  b.addEventListener('click', () => setMode(b.dataset.mode));
+}
+
 // ---------- node toolbar ----------
 
 function hideToolbar() {
@@ -124,6 +166,16 @@ function addToolbarButton(label, onClick, cls) {
   toolbarEl.appendChild(b);
 }
 
+function addRankChip(rank) {
+  const chip = document.createElement('span');
+  chip.className = 'rank-chip toolbar-rank';
+  const col = store.rankColor(rank);
+  chip.textContent = store.rankLabel(rank);
+  chip.style.color = `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
+  chip.style.borderColor = `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.45)`;
+  toolbarEl.appendChild(chip);
+}
+
 function showToolbar(sel) {
   if (!sel) { hideToolbar(); return; }
   toolbarEl.textContent = '';
@@ -131,14 +183,17 @@ function showToolbar(sel) {
   if (sel.kind === 'belief') {
     const belief = store.getBelief(sel.id);
     if (!belief) { hideToolbar(); return; }
+    const info = lights.get(sel.id);
+    addRankChip(info ? info.rank : 0);
     addToolbarButton('افزودن دلیل', () => {
       hideToolbar();
       openReasonComposer({ beliefId: sel.id, parentId: null });
     });
+    addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
     addToolbarButton('ویرایش', () => openEditComposer('belief', sel.id));
     addToolbarButton('حذف', () => {
-      askDelete('این باور و همهٔ دلیل‌هایش حذف شود؟', () => store.deleteBelief(sel.id));
+      askDelete('این باور و همهٔ دلیل‌ها و کارهایش حذف شود؟', () => store.deleteBelief(sel.id));
     }, 'danger');
   } else if (sel.kind === 'reason') {
     const reason = store.getReason(sel.id);
@@ -147,10 +202,27 @@ function showToolbar(sel) {
       hideToolbar();
       openReasonComposer({ beliefId: reason.beliefId, parentId: reason.id });
     });
-    addToolbarButton('اتصال', () => { cv.beginLink(reason.id); });
+    addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
+    addToolbarButton('متن کامل', () => openReader(sel.id));
+    addToolbarButton('نشان: ' + store.tagLabel(reason.tag), () => openTagPicker(sel.id));
     addToolbarButton('ویرایش', () => openEditComposer('reason', sel.id));
     addToolbarButton('حذف', () => {
       askDelete('این دلیل و دلیل‌های زیرش حذف شود؟', () => store.deleteReason(sel.id));
+    }, 'danger');
+  } else if (sel.kind === 'task') {
+    const task = store.getTask(sel.id);
+    if (!task) { hideToolbar(); return; }
+    addToolbarButton(task.done ? 'انجام‌نشده کن' : 'انجام شد', () => {
+      store.toggleTask(sel.id);
+    });
+    addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
+    addToolbarButton('یادداشت', () => {
+      openWorldFor(task.beliefId);
+      actionWorld.focusTask(task.id);
+    });
+    addToolbarButton('حذف', () => {
+      hideToolbar();
+      store.deleteTask(sel.id);
     }, 'danger');
   } else if (sel.kind === 'link') {
     addToolbarButton('حذف اتصال', () => {
@@ -164,6 +236,97 @@ function showToolbar(sel) {
   toolbarEl.classList.remove('hidden');
   positionFloating();
 }
+
+// ---------- tag picker ----------
+
+function openTagPicker(reasonId) {
+  const reason = store.getReason(reasonId);
+  if (!reason) return;
+  tagPickerId = reasonId;
+  tagPickerEl.textContent = '';
+  for (const tag of store.REASON_TAGS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tag-chip' + ((reason.tag || '') === tag.id ? ' active' : '');
+    b.textContent = tag.label;
+    b.dataset.tag = tag.id;
+    b.setAttribute('aria-pressed', (reason.tag || '') === tag.id ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      store.setReasonTag(reasonId, tag.id);
+      closeTagPicker();
+      const sel = cv.getSelection();
+      if (sel) showToolbar(sel);
+    });
+    tagPickerEl.appendChild(b);
+  }
+  tagPickerEl.classList.remove('hidden');
+  positionTagPicker();
+}
+
+function closeTagPicker() {
+  if (!tagPickerId) return;
+  tagPickerId = null;
+  tagPickerEl.classList.add('hidden');
+  tagPickerEl.textContent = '';
+}
+
+function positionTagPicker() {
+  if (!tagPickerId || tagPickerEl.classList.contains('hidden')) return;
+  const anchor = cv.getAnchorScreen('reason', tagPickerId);
+  if (!anchor) { closeTagPicker(); return; }
+  const pr = tagPickerEl.getBoundingClientRect();
+  const half = pr.width / 2;
+  const W = window.innerWidth;
+  let top = anchor.y;
+  if (!toolbarEl.classList.contains('hidden')) {
+    const tr = toolbarEl.getBoundingClientRect();
+    top = Math.min(anchor.y, tr.top - 10);
+  }
+  const x = Math.min(Math.max(anchor.x, half + 8), Math.max(half + 8, W - half - 8));
+  tagPickerEl.style.left = x + 'px';
+  tagPickerEl.style.top = Math.max(top, pr.height + 60) + 'px';
+}
+
+// ---------- full text reader ----------
+
+function fillReader(reasonOrId) {
+  const reason = typeof reasonOrId === 'string' ? store.getReason(reasonOrId) : reasonOrId;
+  if (!reason) return;
+  const hasTag = !!(reason.tag && reason.tag !== '');
+  readerTagEl.classList.toggle('hidden', !hasTag);
+  if (hasTag) {
+    readerTagEl.textContent = store.tagLabel(reason.tag);
+    readerTagEl.dataset.tag = reason.tag;
+  }
+  readerTextEl.textContent = reason.text;
+}
+
+function openReader(reasonId) {
+  const reason = store.getReason(reasonId);
+  if (!reason) return;
+  if (tagPickerId) closeTagPicker();
+  readerId = reasonId;
+  fillReader(reason);
+  hideToolbar();
+  readerEl.classList.remove('hidden');
+  positionFloating();
+  void readerEl.offsetWidth;
+  readerEl.classList.add('open');
+}
+
+function closeReader(restoreToolbar = true) {
+  if (!readerId) return;
+  readerId = null;
+  readerEl.classList.remove('open');
+  readerEl.classList.add('hidden');
+  if (restoreToolbar) {
+    const sel = cv.getSelection();
+    if (sel) showToolbar(sel);
+    else hideToolbar();
+  }
+}
+
+readerClose.addEventListener('click', () => closeReader(true));
 
 // ---------- composer ----------
 
@@ -303,9 +466,11 @@ function openWorldFor(beliefId) {
   const belief = store.getBelief(beliefId);
   if (!belief) return;
   if (composerState) closeComposer(false);
+  if (readerId) closeReader(false);
+  if (tagPickerId) closeTagPicker();
   const info = lights.get(beliefId);
   const p = cv.worldToScreen(belief.x, belief.y);
-  actionWorld.open(beliefId, { brightness: info ? info.brightness : 0, origin: p });
+  actionWorld.open(beliefId, { brightness: info ? info.rank / 10 : 0, origin: p });
 }
 
 // ---------- keeping floating things glued to the canvas ----------
@@ -329,11 +494,27 @@ function positionFloating() {
     }
   }
 
+  if (tagPickerId) positionTagPicker();
+
+  if (readerId) {
+    const anchor = cv.getAnchorScreen('reason', readerId);
+    if (!anchor) {
+      closeReader(false);
+    } else {
+      const r = readerEl.getBoundingClientRect();
+      const half = r.width / 2;
+      const x = Math.min(Math.max(anchor.x, half + 8), Math.max(half + 8, W - half - 8));
+      const top = Math.max(anchor.y, r.height + 64);
+      readerEl.style.left = x + 'px';
+      readerEl.style.top = Math.min(top, Math.max(64, vh - 12)) + 'px';
+    }
+  }
+
   if (composerState && !composerEl.classList.contains('hidden')) {
     const p = cv.worldToScreen(composerState.world.x, composerState.world.y);
     const r = composerEl.getBoundingClientRect();
     const cw = r.width, ch = r.height;
-    let x = Math.min(Math.max(p.x - cw / 2, 10), Math.max(10, W - cw - 10));
+    const x = Math.min(Math.max(p.x - cw / 2, 10), Math.max(10, W - cw - 10));
     let y = p.y + 26;
     if (y + ch > vh - 12) y = p.y - ch - 26;
     if (y < 64) y = 64;
@@ -352,21 +533,32 @@ function updateIntro() {
 // ---------- store subscription ----------
 
 store.subscribe((kind, info) => {
-  if (kind === 'answer' || kind === 'prompt') return;
-
-  if (kind !== 'move') {
-    lights = store.computeLights();
-    cv.setLights(lights);
-  }
   if (info && info.pulseBeliefs) {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration') return;
+
+  if (kind !== 'move') {
+    lights = store.computeLights();
+    cv.setLights(lights);
+    actionWorld.setLights(lights);
+  }
+
   const sel = cv.getSelection();
-  if (sel && !store.getEntity(sel.kind, sel.id)) cv.clearSelection();
+  if (sel && !store.getEntity(sel.kind, sel.id)) {
+    cv.clearSelection();
+  } else if (sel && kind === 'task' && !actionWorld.isOpen()) {
+    showToolbar(sel);
+  }
 
   if (kind === 'merged') {
     actionWorld.refresh();
+    if (readerId) {
+      if (store.getReason(readerId)) fillReader(readerId);
+      else closeReader(false);
+    }
+    if (tagPickerId && !store.getReason(tagPickerId)) closeTagPicker();
     const nowSel = cv.getSelection();
     if (nowSel) showToolbar(nowSel);
   }
@@ -571,6 +763,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
+  if (tagPickerId) { closeTagPicker(); return; }
+  if (readerId) { closeReader(true); return; }
   if (actionWorld.isOpen()) { actionWorld.close(); return; }
   if (composerState) { closeComposer(true); return; }
   if (!linkHintEl.classList.contains('hidden')) { cv.cancelLink(); return; }
@@ -589,5 +783,6 @@ document.addEventListener('visibilitychange', () => {
 // ---------- start ----------
 
 cv.setLights(lights);
+actionWorld.setLights(lights);
 updateIntro();
 sync.attach();
