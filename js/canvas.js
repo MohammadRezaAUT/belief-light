@@ -75,7 +75,7 @@ function mixc(a, b, t) {
   ];
 }
 
-export function createCanvasView({ canvas, store, sky, hooks }) {
+export function createCanvasView({ canvas, store, hooks }) {
   const ctx = canvas.getContext('2d');
 
   let cssW = 0, cssH = 0, dpr = 1;
@@ -88,8 +88,6 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
   let rafId = 0;
   let destroyed = false;
   let lastTap = null;
-  let lastSkyTs = 0;
-  let skyTimer = 0;
 
   const colorState = new Map();     // beliefId → { cur, from, to, t0, dur }
   const taskColorState = new Map(); // taskId → { cur, from, to, t0, dur }
@@ -413,6 +411,56 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
   }
 
   // ---------- drawing ----------
+
+  function drawStars(theme, minX, maxX, minY, maxY) {
+    const k = view.k;
+    let cell = 260;
+    let guard = 0;
+    while (cell * k < 90 && guard++ < 12) cell *= 2;
+    guard = 0;
+    while (cell * k > 700 && guard++ < 12) cell /= 2;
+    const gx0 = Math.floor(minX / cell), gx1 = Math.floor(maxX / cell);
+    const gy0 = Math.floor(minY / cell), gy1 = Math.floor(maxY / cell);
+    let drawn = 0;
+    for (let gx = gx0; gx <= gx1 && drawn < 500; gx++) {
+      for (let gy = gy0; gy <= gy1 && drawn < 500; gy++) {
+        drawn++;
+        const h1 = hash2(gx * 3 + 11, gy * 5 + 7);
+        const h2 = hash2(gx * 7 - 53, gy * 3 + 97);
+        const h3 = hash2(gx + 131, gy - 17);
+        if (h3 < 0.22) continue;
+        const p = worldToScreen((gx + h1) * cell, (gy + h2) * cell);
+        const size = 0.8 + h1 * 1.4;
+        ctx.fillStyle = rgba(theme.star, 0.07 + 0.2 * h2);
+        ctx.fillRect(p.x, p.y, size, size);
+      }
+    }
+  }
+
+  function drawActionAurora() {
+    const T = THEME.action;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    let g = ctx.createRadialGradient(
+      cssW * 0.2, cssH * 0.12, 0,
+      cssW * 0.2, cssH * 0.12, Math.max(cssW, cssH) * 0.8
+    );
+    g.addColorStop(0, 'rgba(68, 232, 186, 0.11)');
+    g.addColorStop(0.45, 'rgba(68, 232, 186, 0.035)');
+    g.addColorStop(1, 'rgba(68, 232, 186, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cssW, cssH);
+    g = ctx.createRadialGradient(
+      cssW * 0.86, cssH * 0.2, 0,
+      cssW * 0.86, cssH * 0.2, Math.max(cssW, cssH) * 0.72
+    );
+    g.addColorStop(0, 'rgba(138, 118, 255, 0.085)');
+    g.addColorStop(0.5, 'rgba(138, 118, 255, 0.028)');
+    g.addColorStop(1, 'rgba(138, 118, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.restore();
+  }
 
   function drawLights(doc, looks, B) {
     const T = THEME[mode];
@@ -877,39 +925,16 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
   function frame(ts) {
     rafId = 0;
     if (destroyed) return;
-    if (skyTimer) { clearTimeout(skyTimer); skyTimer = 0; }
     renderNow(ts);
-    const active = pulses.size > 0 || linkSource || colorAnimating();
-    const animate = hooks.shouldAnimate ? !!hooks.shouldAnimate() : true;
-    if (active) {
-      scheduleFrame();
-    } else if (animate) {
-      if (ts - lastSkyTs >= 78) {
-        lastSkyTs = ts;
-        scheduleFrame();
-      } else if (!skyTimer) {
-        skyTimer = setTimeout(() => {
-          skyTimer = 0;
-          if (!destroyed) scheduleFrame();
-        }, Math.max(10, 78 - (ts - lastSkyTs)));
-      }
-    }
+    if (pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
     if (hooks.onFrame) hooks.onFrame();
   }
 
   function renderNow(ts) {
     if (!cssW || !cssH) return;
+    const T = THEME[mode];
     const k = view.k;
     const doc = store.getDoc();
-
-    if (sky) {
-      sky.draw(ctx, ts);
-    } else {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = '#05060c';
-      ctx.fillRect(0, 0, cssW, cssH);
-    }
 
     const looks = new Map();
     for (const [bid, info] of lights) {
@@ -934,6 +959,14 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
     const pad = 90 / k;
     B.px0 = B.x0 - pad; B.px1 = B.x1 + pad;
     B.py0 = B.y0 - pad; B.py1 = B.y1 + pad;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    if (mode === 'action') drawActionAurora();
+    drawStars(T, B.x0, B.x1, B.y0, B.y1);
 
     ctx.setTransform(
       dpr * k, 0, 0, dpr * k,
@@ -1314,7 +1347,6 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
     cssW = w; cssH = h; dpr = ratio;
     canvas.width = tw;
     canvas.height = th;
-    if (sky) sky.resize(cssW, cssH, dpr);
     requestRender();
     if (hooks.onFrame) hooks.onFrame();
   }
@@ -1352,9 +1384,7 @@ export function createCanvasView({ canvas, store, sky, hooks }) {
     destroy() {
       destroyed = true;
       if (rafId) cancelAnimationFrame(rafId);
-      if (skyTimer) clearTimeout(skyTimer);
       rafId = 0;
-      skyTimer = 0;
     },
   };
 }

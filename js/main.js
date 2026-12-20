@@ -3,7 +3,6 @@
 import * as store from './store.js';
 import * as sync from './sync.js';
 import { createCanvasView } from './canvas.js';
-import { createSky } from './sky.js';
 import { createActionWorld } from './action.js';
 import { createIntentions } from './intentions.js';
 
@@ -41,11 +40,7 @@ let toastTimer = 0;
 let readerId = null;
 let tagPickerId = null;
 
-const sky = createSky();
-
-const actionWorld = createActionWorld({
-  onClose() { cv.requestRender(); },
-});
+const actionWorld = createActionWorld();
 
 const intentions = createIntentions({
   onOpenBelief(id) { openWorldFor(id); },
@@ -55,7 +50,6 @@ const intentions = createIntentions({
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
-  sky,
   hooks: {
     onSelectionChange(sel) {
       if (readerId) closeReader(false);
@@ -91,14 +85,6 @@ const cv = createCanvasView({
         else hideToolbar();
       }
     },
-    shouldAnimate() {
-      if (mode === 'intention') return false;
-      if (actionWorld.isOpen()) return false;
-      if (document.hidden) return false;
-      if (!settingsEl.classList.contains('hidden')) return false;
-      if (!confirmEl.classList.contains('hidden')) return false;
-      return true;
-    },
     onFrame() {
       positionFloating();
     },
@@ -130,7 +116,6 @@ function settleConfirm(value) {
   confirmResolve = null;
   confirmEl.classList.add('hidden');
   resolve(value);
-  cv.requestRender();
 }
 
 confirmOk.addEventListener('click', () => settleConfirm(true));
@@ -187,7 +172,6 @@ function setMode(next) {
   }
 
   cv.setMode(next);
-  sky.setMode(next);
   canvasEl.setAttribute('aria-label', next === 'action' ? 'میدان عمل' : 'بوم باورها');
   updateIntro();
   cv.requestRender();
@@ -638,7 +622,6 @@ function openSettings() {
 
 function closeSettings() {
   settingsEl.classList.add('hidden');
-  cv.requestRender();
 }
 
 async function withBusy(btn, label, fn) {
@@ -829,7 +812,6 @@ if (window.visualViewport) {
 window.addEventListener('pagehide', () => { store.flushSave(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') store.flushSave();
-  else cv.requestRender();
 });
 
 // ---------- start ----------
