@@ -8,7 +8,8 @@ import {
   rankLabel, rankColor, faNum,
 } from './store.js';
 
-export function createActionWorld() {
+export function createActionWorld(opts = {}) {
+  const onClose = opts && typeof opts.onClose === 'function' ? opts.onClose : null;
   const root = document.getElementById('world');
   const titleEl = document.getElementById('world-title');
   const listEl = document.getElementById('world-questions');
@@ -279,7 +280,10 @@ export function createActionWorld() {
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       hideTimer = 0;
-      if (!opened) root.classList.add('hidden');
+      if (!opened) {
+        root.classList.add('hidden');
+        if (onClose) onClose();
+      }
     }, 430);
   }
 

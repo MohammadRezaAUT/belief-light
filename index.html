@@ -27,6 +27,7 @@
     <div class="view-switch" role="tablist" aria-label="نما">
       <button type="button" role="tab" data-mode="beliefs" class="active" aria-selected="true">باورها</button>
       <button type="button" role="tab" data-mode="action" aria-selected="false">عمل</button>
+      <button type="button" role="tab" data-mode="intention" aria-selected="false">نیت</button>
     </div>
     <div class="top-actions">
       <button id="sync-dot" class="sync-dot off" type="button" aria-label="وضعیت همگام‌سازی" title="همگام‌سازی خاموش است"></button>
@@ -108,6 +109,43 @@
     <div id="reader-text" class="reader-text"></div>
   </div>
 
+  <section id="intentions" class="intentions hidden" aria-hidden="true" aria-labelledby="intentions-title">
+    <div class="intentions-inner">
+      <header class="int-head">
+        <div>
+          <div class="int-kicker">نیت و احساس</div>
+          <h1 id="intentions-title" class="int-title">جدول‌های نیت</h1>
+        </div>
+        <button id="intent-add-table" class="btn primary" type="button">+ حرف تازه</button>
+      </header>
+      <div id="intent-letters" class="int-letters"></div>
+      <div id="intent-board" class="int-board hidden"></div>
+    </div>
+  </section>
+
+  <div id="feeling-picker" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="feeling-picker-title">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2 id="feeling-picker-title">از باورهایم انتخاب کن</h2>
+        <button id="feeling-picker-close" class="btn small" type="button">بستن</button>
+      </div>
+      <p class="hint">هر باور یا احساسی که انتخاب کنی با همان رتبه‌اش در جدول می‌آید؛ رویش بزن تا میدان عملش باز شود و در خودت تقویتش کنی.</p>
+      <div id="feeling-picker-list" class="pick-list"></div>
+    </div>
+  </div>
+
+  <div id="letter-dialog" class="confirm hidden" role="dialog" aria-modal="true" aria-labelledby="letter-dialog-title">
+    <div class="confirm-box letter-box">
+      <p id="letter-dialog-title" class="letter-dialog-title">یک حرف انتخاب کن</p>
+      <input id="letter-input" class="letter-input" type="text" maxlength="2" dir="rtl" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="د" aria-label="حرف">
+      <p class="hint">مثل «د» یا «س» یا «آ»؛ دور حرف یک هالهٔ موج‌دار می‌گیرد و جدولش باز می‌شود.</p>
+      <div class="confirm-actions">
+        <button id="letter-ok" class="btn primary" type="button">بساز</button>
+        <button id="letter-cancel" class="btn" type="button">انصراف</button>
+      </div>
+    </div>
+  </div>
+
   <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet-panel">
       <div class="sheet-head">
@@ -174,6 +212,9 @@
           <li>دوبار روی دلیل بزن تا متن کاملش را بخوانی؛ دوبار روی باور: میدان عملش.</li>
           <li>در میدان عمل، برای هر سؤال کارهای تیک‌دار بنویس؛ با اینتر کار بعدی را اضافه کن. تیک‌زدن کارها باور را بزرگ‌تر می‌کند و ۱۰ از ۱۰ یعنی همهٔ کارها انجام شده و دلیل‌ها کافی‌اند.</li>
           <li>در نمای «عمل» بالا، همان باورها با کارهایشان دیده می‌شوند؛ دوبار روی کار، تیک می‌خورد.</li>
+          <li>در نمای عمل، کاری که به چند باور وصل شود بزرگ‌تر و طلایی می‌شود (اولیت بالاتر) و رنگش با گذار عوض می‌شود؛ باورها هم با اتصال‌های بیشتر بزرگ‌تر می‌شوند.</li>
+          <li>نمای «نیت»: با «+ حرف تازه» یک حرف بساز؛ روی حرف بزن تا جدولش باز شود. سمت راست نیت‌ها (افکار) و سمت چپ احساسات (از باورهای صفحه‌ات) است؛ هر دو قابل افزودن و حذف‌اند و با زدن روی هر احساس، میدان عملش باز می‌شود.</li>
+          <li>آسمان پشت صفحه زنده است: ستاره‌ها آرام چشمک می‌زنند و گاهی شهابی کوتاه می‌گذرد.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>
         </ul>
       </section>

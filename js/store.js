@@ -32,7 +32,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -85,6 +85,7 @@ function emptyDoc() {
   return {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
+    tables: {}, intents: {}, tableBeliefs: {},
   };
 }
 
@@ -305,6 +306,9 @@ export function deleteBelief(id) {
   }
   const insp = doc.inspirations[id];
   if (insp && !insp.deleted) { insp.deleted = true; insp.updatedAt = now; }
+  for (const tb of Object.values(doc.tableBeliefs)) {
+    if (tb.beliefId === id && !tb.deleted) { tb.deleted = true; tb.updatedAt = now; }
+  }
 
   b.deleted = true;
   b.updatedAt = now;
@@ -552,6 +556,111 @@ export function setInspiration(beliefId, text) {
   changed('inspiration');
 }
 
+// ---------- intention tables: letters, intents (thoughts) and feelings ----------
+
+export function listTables() {
+  return Object.values(doc.tables)
+    .filter(isLive)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function getTable(id) {
+  const t = doc.tables[id];
+  return isLive(t) ? t : null;
+}
+
+export function findTableByLetter(letter) {
+  const clean = String(letter || '').trim();
+  return Object.values(doc.tables).find((t) => isLive(t) && t.letter === clean) || null;
+}
+
+export function addTable(letter) {
+  const clean = String(letter || '').trim().slice(0, 2);
+  const existing = findTableByLetter(clean);
+  if (existing) return existing;
+  const now = Date.now();
+  const t = { id: uid('g'), letter: clean, createdAt: now, updatedAt: now, deleted: false };
+  doc.tables[t.id] = t;
+  changed('intention');
+  return t;
+}
+
+export function deleteTable(id) {
+  const t = doc.tables[id];
+  if (!isLive(t)) return;
+  const now = Date.now();
+  t.deleted = true;
+  t.updatedAt = now;
+  for (const i of Object.values(doc.intents)) {
+    if (i.tableId === id && !i.deleted) { i.deleted = true; i.updatedAt = now; }
+  }
+  for (const tb of Object.values(doc.tableBeliefs)) {
+    if (tb.tableId === id && !tb.deleted) { tb.deleted = true; tb.updatedAt = now; }
+  }
+  changed('intention');
+}
+
+export function listIntents(tableId) {
+  return Object.values(doc.intents)
+    .filter((i) => isLive(i) && i.tableId === tableId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function addIntent(tableId, text) {
+  const t = getTable(tableId);
+  if (!t) return null;
+  const now = Date.now();
+  const i = { id: uid('i'), tableId, text: String(text || '').trim(), createdAt: now, updatedAt: now, deleted: false };
+  doc.intents[i.id] = i;
+  changed('intention');
+  return i;
+}
+
+export function deleteIntent(id) {
+  const i = doc.intents[id];
+  if (!isLive(i)) return;
+  i.deleted = true;
+  i.updatedAt = Date.now();
+  changed('intention');
+}
+
+export function deleteIntentByText(id, text) {
+  const i = doc.intents[id];
+  if (!isLive(i)) return;
+  const clean = String(text || '').trim();
+  if (clean && clean !== i.text) {
+    i.text = clean;
+    i.updatedAt = Date.now();
+  }
+  changed('intention');
+}
+
+export function listTableBeliefs(tableId) {
+  return Object.values(doc.tableBeliefs)
+    .filter((tb) => isLive(tb) && tb.tableId === tableId && doc.beliefs[tb.beliefId] && !doc.beliefs[tb.beliefId].deleted)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function addTableBelief(tableId, beliefId) {
+  if (!getTable(tableId) || !getBelief(beliefId)) return null;
+  for (const tb of Object.values(doc.tableBeliefs)) {
+    if (!tb.deleted && tb.tableId === tableId && tb.beliefId === beliefId) return tb;
+  }
+  const now = Date.now();
+  const tb = { id: uid('f'), tableId, beliefId, createdAt: now, updatedAt: now, deleted: false };
+  doc.tableBeliefs[tb.id] = tb;
+  changed('intention');
+  return tb;
+}
+
+export function deleteTableBelief(id) {
+  const tb = doc.tableBeliefs[id];
+  if (!isLive(tb)) return;
+  tb.deleted = true;
+  tb.updatedAt = Date.now();
+  changed('intention');
+}
+
 // ---------- light & rank ----------
 
 export function computeLights() {
@@ -560,8 +669,8 @@ export function computeLights() {
     if (b.deleted) continue;
     lights.set(b.id, {
       brightness: 0, rank: 0, reasonsRank: 0, actionPart: 0, actionsRatio: 0,
-      done: 0, total: 0, score: 0, actionGlow: 0,
-      weights: new Map(), reasonKids: new Map(), reasonLinks: new Map(),
+      done: 0, total: 0, score: 0, actionGlow: 0, touches: 0,
+      weights: new Map(), reasonKids: new Map(), reasonLinks: new Map(), taskBreadth: new Map(),
     });
   }
 
@@ -597,17 +706,44 @@ export function computeLights() {
   }
 
   const reasonLinkCount = new Map();
+  const taskBeliefSets = new Map();
   for (const l of Object.values(doc.links)) {
     if (l.deleted) continue;
+    const ka = nodeKind(l.a), kb = nodeKind(l.b);
+    if (!ka || !kb) continue;
     const ba = nodeBeliefId(l.a), bb = nodeBeliefId(l.b);
     const targets = new Set();
     if (ba && lights.has(ba)) targets.add(ba);
     if (bb && lights.has(bb)) targets.add(bb);
     for (const bid of targets) {
-      lights.get(bid).score += LINK_WEIGHT;
+      const info = lights.get(bid);
+      info.score += LINK_WEIGHT;
+      info.touches++;
     }
     if (doc.reasons[l.a] && !doc.reasons[l.a].deleted) reasonLinkCount.set(l.a, (reasonLinkCount.get(l.a) || 0) + 1);
     if (doc.reasons[l.b] && !doc.reasons[l.b].deleted) reasonLinkCount.set(l.b, (reasonLinkCount.get(l.b) || 0) + 1);
+    if (ka === 'task' && bb) {
+      const t = doc.tasks[l.a];
+      if (t && !t.deleted) {
+        let set = taskBeliefSets.get(t.id);
+        if (!set) { set = new Set([t.beliefId]); taskBeliefSets.set(t.id, set); }
+        set.add(bb);
+      }
+    }
+    if (kb === 'task' && ba) {
+      const t = doc.tasks[l.b];
+      if (t && !t.deleted) {
+        let set = taskBeliefSets.get(t.id);
+        if (!set) { set = new Set([t.beliefId]); taskBeliefSets.set(t.id, set); }
+        set.add(ba);
+      }
+    }
+  }
+  for (const [tid, set] of taskBeliefSets) {
+    const t = doc.tasks[tid];
+    if (!t || t.deleted) continue;
+    const info = lights.get(t.beliefId);
+    if (info) info.taskBreadth.set(tid, set.size);
   }
 
   for (const t of Object.values(doc.tasks)) {

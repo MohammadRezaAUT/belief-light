@@ -1,9 +1,11 @@
-// Belief Light — wiring the canvases, toolbars, composer, reader, settings and action world
+// Belief Light — wiring the canvases, toolbars, composer, reader, settings, worlds and intentions
 
 import * as store from './store.js';
 import * as sync from './sync.js';
 import { createCanvasView } from './canvas.js';
+import { createSky } from './sky.js';
 import { createActionWorld } from './action.js';
+import { createIntentions } from './intentions.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +29,8 @@ const readerEl = $('reader');
 const readerTagEl = $('reader-tag');
 const readerTextEl = $('reader-text');
 const readerClose = $('reader-close');
+const fabEl = $('btn-add-belief');
+const intentRoot = $('intentions');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
 
 let lights = store.computeLights();
@@ -37,11 +41,21 @@ let toastTimer = 0;
 let readerId = null;
 let tagPickerId = null;
 
-const actionWorld = createActionWorld();
+const sky = createSky();
+
+const actionWorld = createActionWorld({
+  onClose() { cv.requestRender(); },
+});
+
+const intentions = createIntentions({
+  onOpenBelief(id) { openWorldFor(id); },
+  onConfirm(message, okLabel) { return confirmDialog(message, okLabel); },
+});
 
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
+  sky,
   hooks: {
     onSelectionChange(sel) {
       if (readerId) closeReader(false);
@@ -77,6 +91,14 @@ const cv = createCanvasView({
         else hideToolbar();
       }
     },
+    shouldAnimate() {
+      if (mode === 'intention') return false;
+      if (actionWorld.isOpen()) return false;
+      if (document.hidden) return false;
+      if (!settingsEl.classList.contains('hidden')) return false;
+      if (!confirmEl.classList.contains('hidden')) return false;
+      return true;
+    },
     onFrame() {
       positionFloating();
     },
@@ -108,6 +130,7 @@ function settleConfirm(value) {
   confirmResolve = null;
   confirmEl.classList.add('hidden');
   resolve(value);
+  cv.requestRender();
 }
 
 confirmOk.addEventListener('click', () => settleConfirm(true));
@@ -128,20 +151,44 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention') return;
   if (mode === next) return;
+
+  const leavingIntention = mode === 'intention';
+  const enteringIntention = next === 'intention';
   mode = next;
+
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === mode;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   }
+
   closeReader(false);
   closeTagPicker();
   if (composerState) closeComposer(false);
-  cv.clearSelection();
-  cv.setMode(mode);
-  canvasEl.setAttribute('aria-label', mode === 'action' ? 'میدان عمل' : 'بوم باورها');
+
+  if (enteringIntention) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    intentRoot.classList.remove('hidden');
+    intentRoot.setAttribute('aria-hidden', 'false');
+    intentions.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (leavingIntention) {
+    intentions.deactivate();
+    intentRoot.setAttribute('aria-hidden', 'true');
+    fabEl.classList.remove('hidden');
+  }
+
+  cv.setMode(next);
+  sky.setMode(next);
+  canvasEl.setAttribute('aria-label', next === 'action' ? 'میدان عمل' : 'بوم باورها');
   updateIntro();
   cv.requestRender();
 }
@@ -527,7 +574,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing);
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention');
 }
 
 // ---------- store subscription ----------
@@ -537,12 +584,13 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention') return;
 
   if (kind !== 'move') {
     lights = store.computeLights();
     cv.setLights(lights);
     actionWorld.setLights(lights);
+    intentions.setLights(lights);
   }
 
   const sel = cv.getSelection();
@@ -554,6 +602,7 @@ store.subscribe((kind, info) => {
 
   if (kind === 'merged') {
     actionWorld.refresh();
+    intentions.refresh();
     if (readerId) {
       if (store.getReason(readerId)) fillReader(readerId);
       else closeReader(false);
@@ -589,6 +638,7 @@ function openSettings() {
 
 function closeSettings() {
   settingsEl.classList.add('hidden');
+  cv.requestRender();
 }
 
 async function withBusy(btn, label, fn) {
@@ -733,7 +783,7 @@ $('import-json').addEventListener('change', async (e) => {
 
 // ---------- canvas buttons & keyboard ----------
 
-$('btn-add-belief').addEventListener('click', () => {
+fabEl.addEventListener('click', () => {
   const view = store.getView();
   openComposer({
     type: 'new-belief',
@@ -763,6 +813,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
+  if (mode === 'intention' && intentions.closeTransient()) return;
   if (tagPickerId) { closeTagPicker(); return; }
   if (readerId) { closeReader(true); return; }
   if (actionWorld.isOpen()) { actionWorld.close(); return; }
@@ -778,11 +829,13 @@ if (window.visualViewport) {
 window.addEventListener('pagehide', () => { store.flushSave(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') store.flushSave();
+  else cv.requestRender();
 });
 
 // ---------- start ----------
 
 cv.setLights(lights);
 actionWorld.setLights(lights);
+intentions.setLights(lights);
 updateIntro();
 sync.attach();
