@@ -91,6 +91,8 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   const colorState = new Map();     // beliefId → { cur, from, to, t0, dur }
   const taskColorState = new Map(); // taskId → { cur, from, to, t0, dur }
+  const beliefLayoutCache = new Map();
+  let showFull = false;
   const pointers = new Map();
   let pendingDown = null;
   let drag = null;
@@ -142,13 +144,16 @@ export function createCanvasView({ canvas, store, hooks }) {
     return Math.max(1, info.taskBreadth.get(t.id) || 1);
   }
 
+  function taskRadiusFor(info, t) {
+    return TASK_R * (1 + 0.5 * Math.min(taskBreadth(info, t) - 1, 5));
+  }
+
   function taskMetrics(info, t, look, T, done) {
     const breadth = taskBreadth(info, t);
     const pri = Math.min((breadth - 1) / 3, 1);
     const base = done ? mixc(look.color, [170, 186, 186], 0.6) : mixc(look.color, T.taskHi, 0.34);
     const target = mixc(base, T.priority, 0.72 * pri);
-    const r = TASK_R * (1 + 0.34 * Math.min(breadth - 1, 5));
-    return { breadth, pri, target, r };
+    return { breadth, pri, target, r: taskRadiusFor(info, t) };
   }
 
   function reasonLook(info, r) {
@@ -156,8 +161,55 @@ export function createCanvasView({ canvas, store, hooks }) {
     const kids = info.reasonKids.get(r.id) || 0;
     const links = info.reasonLinks.get(r.id) || 0;
     const growCount = kids + links;
-    const grow = 1 + 0.26 * Math.sqrt(Math.min(growCount, 16));
+    const grow = 1 + 0.3 * Math.min(growCount, 5) + 0.18 * Math.min(Math.max(growCount - 5, 0), 8);
     return { w, kids, links, growCount, grow, rr: (5 + 7 * w) * grow };
+  }
+
+  function beliefLayout(info, b) {
+    const baseR = beliefRadius(info);
+    const text = b.text || '';
+    const sig = text + '|' + Math.round(baseR * 10);
+    const cached = beliefLayoutCache.get(b.id);
+    if (cached && cached.sig === sig) return cached;
+
+    const font = 16;
+    const weight = 700;
+    const lineH = font * 1.72;
+    let R = baseR;
+    let lines = [];
+    for (let i = 0; i < 12; i++) {
+      const wrapW = Math.max(40, R * 1.62);
+      setPillFont(font, weight);
+      lines = wrapLines(text, wrapW);
+      let maxW = 0;
+      for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
+      const needH = lines.length * lineH;
+      if (maxW <= wrapW && needH <= R * 1.66) break;
+      R *= 1.2;
+      if (R >= 230) {
+        R = 230;
+        setPillFont(font, weight);
+        lines = wrapLines(text, R * 1.62);
+        break;
+      }
+    }
+    const res = { sig, R, lines, font, weight, lineH, baseR };
+    beliefLayoutCache.set(b.id, res);
+    return res;
+  }
+
+  function nodeRadiusByKind(kind, e) {
+    if (!e) return 0;
+    if (kind === 'belief') return beliefLayout(lights.get(e.id), e).R;
+    if (kind === 'reason') {
+      const info = lights.get(e.beliefId);
+      return info ? reasonLook(info, e).rr : 8;
+    }
+    if (kind === 'task') {
+      const info = lights.get(e.beliefId);
+      return taskRadiusFor(info, e);
+    }
+    return 0;
   }
 
   function tagColor(tag) {
@@ -166,31 +218,51 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   // ---------- curves ----------
 
-  function branchCurve(parent, child) {
+  function branchCurve(parent, pr, child, cr) {
     const dx = child.x - parent.x, dy = child.y - parent.y;
     const dist = Math.hypot(dx, dy) || 1;
+    const tA = Math.min(pr, dist * 0.42);
+    const tB = Math.min(cr, dist * 0.42);
+    const ax = parent.x + (dx / dist) * tA, ay = parent.y + (dy / dist) * tA;
+    const bx = child.x - (dx / dist) * tB, by = child.y - (dy / dist) * tB;
+    const ndx = bx - ax, ndy = by - ay;
+    const span = Math.hypot(ndx, ndy) || 1;
     const sign = hashStr(child.id) > 0.5 ? 1 : -1;
-    const bend = Math.min(60, dist * 0.16) * sign;
+    const bend = Math.min(60, span * 0.16) * sign;
     return {
-      ax: parent.x, ay: parent.y,
-      cx: (parent.x + child.x) / 2 - (dy / dist) * bend,
-      cy: (parent.y + child.y) / 2 + (dx / dist) * bend,
-      bx: child.x, by: child.y,
+      ax, ay,
+      cx: (ax + bx) / 2 - (ndy / span) * bend,
+      cy: (ay + by) / 2 + (ndx / span) * bend,
+      bx, by,
     };
   }
 
-  function curveBetween(a, b) {
-    const ax = a.x, ay = a.y, bx = b.x, by = b.y;
+  function curveBetween(ea, eb, ra, rb) {
+    const dx0 = eb.x - ea.x, dy0 = eb.y - ea.y;
+    const dist0 = Math.hypot(dx0, dy0) || 1;
+    const tA = Math.min(ra, dist0 * 0.45);
+    const tB = Math.min(rb, dist0 * 0.45);
+    const ax = ea.x + (dx0 / dist0) * tA, ay = ea.y + (dy0 / dist0) * tA;
+    const bx = eb.x - (dx0 / dist0) * tB, by = eb.y - (dy0 / dist0) * tB;
     const dx = bx - ax, dy = by - ay;
-    const dist = Math.hypot(dx, dy) || 1;
-    const sign = hashStr(a.id + '|' + b.id) > 0.5 ? 1 : -1;
-    const bend = Math.min(150, dist * 0.24) * sign;
+    const span = Math.hypot(dx, dy) || 1;
+    const sign = hashStr(ea.id + '|' + eb.id) > 0.5 ? 1 : -1;
+    const bend = Math.min(150, span * 0.24) * sign;
     return {
       ax, ay,
-      cx: (ax + bx) / 2 - (dy / dist) * bend,
-      cy: (ay + by) / 2 + (dx / dist) * bend,
+      cx: (ax + bx) / 2 - (dy / span) * bend,
+      cy: (ay + by) / 2 + (dx / span) * bend,
       bx, by,
     };
+  }
+
+  function linkCurveFor(l) {
+    const ends = linkEnds(l);
+    if (!ends) return null;
+    const ra = nodeRadiusByKind(ends.ka, ends.ea);
+    const rb = nodeRadiusByKind(ends.kb, ends.eb);
+    const c = curveBetween(ends.ea, ends.eb, ra, rb);
+    return { c, ea: ends.ea, eb: ends.eb, ka: ends.ka, kb: ends.kb };
   }
 
   // ---------- colour transitions ----------
@@ -295,6 +367,169 @@ export function createCanvasView({ canvas, store, hooks }) {
     }
   }
 
+  // ---------- wrapped glass cards & link labels ----------
+
+  function wrapLines(text, maxWidth) {
+    const out = [];
+    const paras = String(text || '').split('\n');
+    for (const para of paras) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) { out.push(''); continue; }
+      let line = '';
+      for (let word of words) {
+        const test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width <= maxWidth) { line = test; continue; }
+        if (line) { out.push(line); line = ''; }
+        while (ctx.measureText(word).width > maxWidth && word.length > 1) {
+          let lo = 1, hi = word.length - 1;
+          while (lo < hi) {
+            const mid = Math.ceil((lo + hi) / 2);
+            if (ctx.measureText(word.slice(0, mid)).width <= maxWidth) lo = mid;
+            else hi = mid - 1;
+          }
+          out.push(word.slice(0, lo));
+          word = word.slice(lo);
+        }
+        line = word;
+      }
+      if (line) out.push(line);
+    }
+    while (out.length && out[0] === '') out.shift();
+    while (out.length && out[out.length - 1] === '') out.pop();
+    return out;
+  }
+
+  function fullCardLayout(text, cx, nodeTop, nodeBottom, maxWidth, size, weight) {
+    if (!text) return null;
+    setPillFont(size, weight);
+    const lines = wrapLines(text, maxWidth);
+    if (!lines.length) return null;
+    let maxW = 0;
+    for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
+    const lineH = size * 1.78;
+    const padX = 13, padY = 10;
+    const w = Math.min(maxWidth, Math.max(maxW, 28)) + padX * 2;
+    const h = lines.length * lineH + padY * 2;
+    const x0 = clamp(cx - w / 2, 8, Math.max(8, cssW - w - 8));
+    let y0 = nodeBottom + 10;
+    if (y0 + h > cssH - 8) y0 = Math.max(8, nodeTop - 10 - h);
+    return { x: x0, y: y0, w, h, lines, lineH, padX, padY, size, weight };
+  }
+
+  function drawFullCard(lay, color, strike) {
+    if (!lay) return;
+    const { x, y, w, h, lines, lineH, padX, padY, size } = lay;
+    ctx.save();
+    roundedRect(x, y, w, h, 14);
+    ctx.shadowColor = rgba(color, 0.32);
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, 'rgba(24, 26, 46, 0.72)');
+    g.addColorStop(0.5, 'rgba(14, 16, 32, 0.66)');
+    g.addColorStop(1, 'rgba(8, 10, 22, 0.7)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    roundedRect(x, y, w, h, 14);
+    const tint = ctx.createLinearGradient(x, y, x + w, y + h);
+    tint.addColorStop(0, rgba(color, 0.16));
+    tint.addColorStop(0.55, rgba(color, 0.05));
+    tint.addColorStop(1, rgba(color, 0.12));
+    ctx.fillStyle = tint;
+    ctx.fill();
+
+    roundedRect(x, y, w, h, 14);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = rgba(color, 0.52);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y + 1.2);
+    ctx.lineTo(x + w - 12, y + 1.2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.stroke();
+
+    ctx.font = `${lay.weight} ${size}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const textColor = strike ? mixc(color, [170, 186, 190], 0.45) : mixc([255, 244, 228], color, 0.28);
+    ctx.fillStyle = rgba(textColor, strike ? 0.55 : 0.96);
+    for (let i = 0; i < lines.length; i++) {
+      const ly = y + padY + lineH * (i + 0.5);
+      ctx.fillText(lines[i], x + w / 2, ly);
+      if (strike) {
+        const lw = ctx.measureText(lines[i]).width;
+        ctx.beginPath();
+        ctx.moveTo(x + w / 2 - lw / 2 - 2, ly);
+        ctx.lineTo(x + w / 2 + lw / 2 + 2, ly);
+        ctx.lineWidth = Math.max(1.2, size * 0.09);
+        ctx.strokeStyle = rgba(textColor, 0.6);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function linkLabelLayout(l) {
+    const txt = (l.text || '').trim();
+    if (!txt) return null;
+    const g = linkCurveFor(l);
+    if (!g) return null;
+    const c = g.c;
+    const mxw = quadPoint(c.ax, c.cx, c.bx, 0.5);
+    const myw = quadPoint(c.ay, c.cy, c.by, 0.5);
+    const p = worldToScreen(mxw, myw);
+    let angle = Math.atan2(c.by - c.ay, c.bx - c.ax);
+    if (Math.cos(angle) < 0) angle += Math.PI;
+    const chordPx = Math.hypot(c.bx - c.ax, c.by - c.ay) * view.k;
+    if (chordPx < 44) return null;
+    const maxW = Math.max(50, Math.min(230, cssW - 60, chordPx * 0.82));
+    setPillFont(12.5, 600);
+    const shown = fitText(txt, maxW);
+    const w = ctx.measureText(shown).width + 12.5 * 0.62 * 2;
+    const h = 12.5 * 1.85;
+    return { x: p.x, y: p.y, angle, shown, w, h, size: 12.5, weight: 600 };
+  }
+
+  function drawLinkLabel(l, T) {
+    const lay = linkLabelLayout(l);
+    if (!lay) return;
+    const hiCol = mode === 'beliefs' ? T.reasonHi : T.taskHi;
+    ctx.save();
+    ctx.translate(lay.x, lay.y);
+    ctx.rotate(lay.angle);
+    roundedRect(-lay.w / 2, -lay.h / 2, lay.w, lay.h, lay.h / 2);
+    ctx.fillStyle = 'rgba(5, 6, 12, 0.68)';
+    ctx.fill();
+    roundedRect(-lay.w / 2, -lay.h / 2, lay.w, lay.h, lay.h / 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(hiCol, 0.5);
+    ctx.stroke();
+    ctx.font = `${lay.weight} ${lay.size}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgba(hiCol, 0.96);
+    ctx.fillText(lay.shown, 0, 0.5);
+    ctx.restore();
+  }
+
+  function linkLabelHit(l, sx, sy) {
+    const lay = linkLabelLayout(l);
+    if (!lay) return false;
+    const dx = sx - lay.x, dy = sy - lay.y;
+    const cos = Math.cos(lay.angle), sin = Math.sin(lay.angle);
+    const lx = dx * cos + dy * sin;
+    const ly = -dx * sin + dy * cos;
+    return Math.abs(lx) <= lay.w / 2 + 3 && Math.abs(ly) <= lay.h / 2 + 3;
+  }
+
   // ---------- hit testing ----------
 
   function hitTest(sx, sy) {
@@ -318,7 +553,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (t.deleted) continue;
         const info = lights.get(t.beliefId);
         if (!info) continue;
-        const rw = TASK_R * (1 + 0.34 * Math.min(taskBreadth(info, t) - 1, 5));
+        const rw = taskRadiusFor(info, t);
         const p = worldToScreen(t.x, t.y);
         const d = Math.hypot(p.x - sx, p.y - sy);
         if (d <= Math.max(16, rw * k + 3) && d < bestD) { bestD = d; best = { kind: 'task', id: t.id }; }
@@ -329,7 +564,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     for (const b of Object.values(doc.beliefs)) {
       if (b.deleted) continue;
       const info = lights.get(b.id);
-      const rr = beliefRadius(info);
+      const rr = beliefLayout(info, b).R;
       const p = worldToScreen(b.x, b.y);
       const d = Math.hypot(p.x - sx, p.y - sy);
       if (d <= Math.max(18, rr * k) && d < bestD) { bestD = d; best = { kind: 'belief', id: b.id }; }
@@ -338,67 +573,79 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     for (const l of Object.values(doc.links)) {
       if (l.deleted) continue;
-      const ends = linkEnds(l);
-      if (!ends) continue;
-      const c = curveBetween(ends.ea, ends.eb);
+      const g = linkCurveFor(l);
+      if (!g) continue;
+      const c = g.c;
       for (let i = 2; i <= 12; i++) {
         const t = i / 14;
         const p = worldToScreen(quadPoint(c.ax, c.cx, c.bx, t), quadPoint(c.ay, c.cy, c.by, t));
         const d = Math.hypot(p.x - sx, p.y - sy);
         if (d <= 11 && d < bestD) { bestD = d; best = { kind: 'link', id: l.id }; }
       }
+      if (linkLabelHit(l, sx, sy)) { best = { kind: 'link', id: l.id }; bestD = 0; }
     }
     if (best) return best;
 
-    // label pills
+    // labels
     ctx.save();
     ctx.textBaseline = 'middle';
     ctx.direction = 'rtl';
     let hitLabel = null;
 
-    for (const b of Object.values(doc.beliefs)) {
-      if (b.deleted) continue;
-      const info = lights.get(b.id);
-      const p = worldToScreen(b.x, b.y);
-      const y = p.y + Math.max(beliefRadius(info) * k, 10) + 19;
-      if (pillContains(b.text, p.x, y, 15.5, 700, Math.min(cssW - 40, 260), sx, sy)) {
-        hitLabel = { kind: 'belief', id: b.id };
-        break;
-      }
-    }
-
-    if (!hitLabel && k >= 0.42) {
-      if (mode === 'beliefs') {
-        for (const r of Object.values(doc.reasons)) {
-          if (r.deleted) continue;
-          const info = lights.get(r.beliefId);
-          if (!info) continue;
-          const look = reasonLook(info, r);
-          const p = worldToScreen(r.x, r.y);
-          const y = p.y + Math.max(look.rr * k, 6) + 15;
+    if (mode === 'beliefs') {
+      for (const r of Object.values(doc.reasons)) {
+        if (r.deleted) continue;
+        const info = lights.get(r.beliefId);
+        if (!info) continue;
+        const look = reasonLook(info, r);
+        const p = worldToScreen(r.x, r.y);
+        const rad = Math.max(look.rr * k, 6);
+        if (showFull) {
+          if (k >= 0.3) {
+            const maxW = Math.min(300, cssW - 32);
+            const lay = fullCardLayout(r.text, p.x, p.y - rad, p.y + rad, maxW, 14, 500);
+            if (lay && sx >= lay.x && sx <= lay.x + lay.w && sy >= lay.y && sy <= lay.y + lay.h) {
+              hitLabel = { kind: 'reason', id: r.id };
+              break;
+            }
+          }
+        } else if (k >= 0.42) {
+          const y = p.y + rad + 15;
           if (pillContains(r.text, p.x, y, 12.5, 500, Math.min(cssW - 40, 190), sx, sy)) {
             hitLabel = { kind: 'reason', id: r.id };
             break;
           }
-          if (r.tag && k >= 0.55) {
-            const tc = tagColor(r.tag);
-            if (tc) {
-              const ty = p.y - Math.max(look.rr * k, 6) - 16;
-              if (pillContains(store.tagLabel(r.tag), p.x, ty, 11, 600, 120, sx, sy)) {
-                hitLabel = { kind: 'reason', id: r.id };
-                break;
-              }
+        }
+        if (!hitLabel && r.tag && k >= 0.55) {
+          const tc = tagColor(r.tag);
+          if (tc) {
+            const ty = p.y - rad - 16;
+            if (pillContains(store.tagLabel(r.tag), p.x, ty, 11, 600, 120, sx, sy)) {
+              hitLabel = { kind: 'reason', id: r.id };
+              break;
             }
           }
         }
-      } else {
-        for (const t of Object.values(doc.tasks)) {
-          if (t.deleted) continue;
-          const info = lights.get(t.beliefId);
-          if (!info) continue;
-          const rw = TASK_R * (1 + 0.34 * Math.min(taskBreadth(info, t) - 1, 5));
-          const p = worldToScreen(t.x, t.y);
-          const y = p.y + Math.max(rw * k, 6) + 15;
+      }
+    } else {
+      for (const t of Object.values(doc.tasks)) {
+        if (t.deleted) continue;
+        const info = lights.get(t.beliefId);
+        if (!info) continue;
+        const rw = taskRadiusFor(info, t);
+        const p = worldToScreen(t.x, t.y);
+        const rad = Math.max(rw * k, 6);
+        if (showFull) {
+          if (k >= 0.3) {
+            const maxW = Math.min(300, cssW - 32);
+            const lay = fullCardLayout(t.text, p.x, p.y - rad, p.y + rad, maxW, 14, 500);
+            if (lay && sx >= lay.x && sx <= lay.x + lay.w && sy >= lay.y && sy <= lay.y + lay.h) {
+              hitLabel = { kind: 'task', id: t.id };
+              break;
+            }
+          }
+        } else if (k >= 0.42) {
+          const y = p.y + rad + 15;
           if (pillContains(t.text, p.x, y, 13, 500, Math.min(cssW - 40, 210), sx, sy)) {
             hitLabel = { kind: 'task', id: t.id };
             break;
@@ -472,7 +719,10 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (!b || b.deleted) continue;
       const look = looks.get(bid);
       const eff = look.eff;
-      const R = 90 + 1500 * eff;
+      const info = lights.get(bid);
+      const layout = info ? beliefLayout(info, b) : null;
+      const extra = layout ? Math.max(0, layout.R - BELIEF_R) * 3.2 : 0;
+      const R = 90 + 1500 * eff + extra;
       if (b.x + R < B.x0 || b.x - R > B.x1 || b.y + R < B.y0 || b.y - R > B.y1) continue;
       const a0 = 0.035 + 0.42 * eff + 0.1 * look.pulse;
       const col = mode === 'action' ? mixc(look.color, T.aura, 0.42) : look.color;
@@ -528,20 +778,26 @@ export function createCanvasView({ canvas, store, hooks }) {
       const look = reasonLook(info, r);
       const parent = r.parentId ? doc.reasons[r.parentId] : doc.beliefs[r.beliefId];
       if (!parent || parent.deleted) continue;
-      const c = branchCurve(parent, r);
+      let pr;
+      if (r.parentId) {
+        pr = reasonLook(info, parent).rr;
+      } else {
+        pr = beliefLayout(info, parent).R;
+      }
+      const c = branchCurve(parent, pr, r, look.rr);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
       const lookB = looks.get(r.beliefId);
       const eff = lookB ? lookB.eff : 0;
-      const growB = 1 + 0.1 * Math.min(look.growCount, 8);
+      const growB = 1 + 0.16 * Math.min(look.growCount, 10);
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
-      ctx.lineWidth = px((7 + 5 * look.w) * (1 + 0.1 * Math.min(look.kids, 6)));
+      ctx.lineWidth = px((7 + 5 * look.w) * (1 + 0.10 * Math.min(look.kids, 6)));
       ctx.strokeStyle = rgba(T.reason, (0.04 + 0.07 * eff) * (0.4 + 0.6 * look.w) * growB);
       ctx.stroke();
-      ctx.lineWidth = px((1.2 + 1.6 * look.w) * (1 + 0.1 * Math.min(look.kids, 6)));
+      ctx.lineWidth = px((1.2 + 1.6 * look.w) * (1 + 0.10 * Math.min(look.kids, 6)));
       ctx.strokeStyle = rgba(T.reasonHi, (0.18 + 0.5 * eff) * (0.35 + 0.65 * look.w) * growB);
       ctx.stroke();
     }
@@ -561,11 +817,12 @@ export function createCanvasView({ canvas, store, hooks }) {
       const info = lights.get(t.beliefId);
       const look = looks.get(t.beliefId);
       if (!info || !look) continue;
-      const c = branchCurve(b, t);
+      const layout = beliefLayout(info, b);
+      const m = taskMetrics(info, t, look, T, t.done);
+      const c = branchCurve(b, layout.R, t, m.r);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
-      const m = taskMetrics(info, t, look, T, t.done);
       const col = animInto(taskColorState, t.id, m.target, ts, 950);
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
@@ -582,14 +839,16 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawLinks(doc, looks, B) {
     const T = THEME[mode];
+    const baseCol = mode === 'beliefs' ? T.reason : T.task;
+    const hiCol = mode === 'beliefs' ? T.reasonHi : T.taskHi;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (const l of Object.values(doc.links)) {
       if (l.deleted) continue;
-      const ends = linkEnds(l);
-      if (!ends) continue;
-      const c = curveBetween(ends.ea, ends.eb);
+      const g = linkCurveFor(l);
+      if (!g) continue;
+      const c = g.c;
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
@@ -601,10 +860,10 @@ export function createCanvasView({ canvas, store, hooks }) {
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
       ctx.lineWidth = px(isSel ? 11 : 8);
-      ctx.strokeStyle = rgba(T.link, 0.045 + 0.05 * eff + (isSel ? 0.06 : 0));
+      ctx.strokeStyle = rgba(baseCol, 0.04 + 0.07 * eff + (isSel ? 0.07 : 0));
       ctx.stroke();
       ctx.lineWidth = px(isSel ? 2.4 : 1.5);
-      ctx.strokeStyle = rgba(T.linkHi, 0.3 + 0.36 * eff + (isSel ? 0.25 : 0));
+      ctx.strokeStyle = rgba(hiCol, 0.18 + 0.5 * eff + (isSel ? 0.28 : 0));
       ctx.stroke();
     }
     ctx.restore();
@@ -625,7 +884,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (r.x + 22 < B.x0 || r.x - 22 > B.x1 || r.y + 22 < B.y0 || r.y - 22 > B.y1) continue;
         const lookB = looks.get(r.beliefId);
         const eff = lookB ? lookB.eff : 0;
-        const growB = 1 + 0.12 * Math.min(look.growCount, 8);
+        const growB = 1 + 0.16 * Math.min(look.growCount, 10);
         const rr = look.rr;
 
         ctx.beginPath();
@@ -752,29 +1011,53 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (!b || b.deleted) continue;
       const info = lights.get(bid);
       const look = looks.get(bid);
+      const layout = beliefLayout(info, b);
       const eff = look.eff;
       const col = look.color;
-      const R = beliefRadius(info);
-      if (b.x + R + px(12) < B.x0 || b.x - R - px(12) > B.x1 ||
-          b.y + R + px(12) < B.y0 || b.y - R - px(12) > B.y1) continue;
+      const R = layout.R;
+      if (b.x + R + px(16) < B.x0 || b.x - R - px(16) > B.x1 ||
+          b.y + R + px(16) < B.y0 || b.y - R - px(16) > B.y1) continue;
 
+      // a bigger, softer halo ring around the lantern
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, R + px(8), 0, Math.PI * 2);
+      ctx.lineWidth = px(9 + 6 * eff);
+      ctx.strokeStyle = rgba(col, 0.1 + 0.16 * eff);
+      ctx.stroke();
+
+      // dark glass body with the spectrum rim
       const g = ctx.createRadialGradient(
-        b.x - R * 0.3, b.y - R * 0.35, R * 0.1,
+        b.x - R * 0.2, b.y - R * 0.24, R * 0.08,
         b.x, b.y, R
       );
-      g.addColorStop(0, rgba(mixc(col, [255, 255, 255], 0.58), 0.45 + 0.55 * eff));
-      g.addColorStop(0.6, rgba(col, 0.38 + 0.6 * eff));
-      g.addColorStop(1, rgba(mixc(col, mode === 'action' ? [4, 12, 12] : [8, 8, 14], 0.52), 0.55 + 0.42 * eff));
+      g.addColorStop(0, rgba(mixc([15, 17, 32], col, 0.22), 0.9));
+      g.addColorStop(0.7, rgba(mixc([7, 9, 18], col, 0.34), 0.94));
+      g.addColorStop(1, rgba(mixc([4, 6, 14], col, 0.66), 0.96));
       ctx.beginPath();
       ctx.arc(b.x, b.y, R, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = px(1.4);
-      ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.5), 0.22 + 0.6 * eff);
+      ctx.lineWidth = px(2.4 + 2.2 * eff);
+      ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.24), 0.78 + 0.2 * eff);
       ctx.stroke();
 
+      // the belief words, wrapped inside the circle
+      if (layout.lines.length && (layout.lines.length > 1 || layout.lines[0])) {
+        ctx.save();
+        ctx.font = `${layout.weight} ${layout.font}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = rgba(mixc([255, 247, 232], col, 0.2), 0.96);
+        const topY = b.y - ((layout.lines.length - 1) * layout.lineH) / 2;
+        for (let i = 0; i < layout.lines.length; i++) {
+          ctx.fillText(layout.lines[i], b.x, topY + i * layout.lineH);
+        }
+        ctx.restore();
+      }
+
       if (mode === 'action' && info && info.total > 0) {
-        const ringR = R + px(9);
+        const ringR = R + px(13);
         ctx.beginPath();
         ctx.arc(b.x, b.y, ringR, 0, Math.PI * 2);
         ctx.lineWidth = px(3);
@@ -791,26 +1074,26 @@ export function createCanvasView({ canvas, store, hooks }) {
       }
 
       if (look.pulse > 0.01) {
-        const rr = R + px(8) + px(70) * look.pulse;
+        const rr = R + px(16) + px(70) * look.pulse;
         ctx.beginPath();
         ctx.arc(b.x, b.y, rr, 0, Math.PI * 2);
-        ctx.lineWidth = px(1.6);
+        ctx.lineWidth = px(1.8);
         ctx.strokeStyle = rgba(mode === 'action' ? T.taskHi : col, 0.45 * look.pulse);
         ctx.stroke();
       }
 
       if (selected && selected.kind === 'belief' && selected.id === bid) {
         ctx.beginPath();
-        ctx.arc(b.x, b.y, R + px(8), 0, Math.PI * 2);
-        ctx.lineWidth = px(2);
+        ctx.arc(b.x, b.y, R + px(18), 0, Math.PI * 2);
+        ctx.lineWidth = px(2.2);
         ctx.strokeStyle = rgba(T.accent, 0.85);
         ctx.stroke();
       }
       if (linkSource === bid) {
         const pulse = 0.55 + 0.35 * Math.sin(ts / 170);
         ctx.beginPath();
-        ctx.arc(b.x, b.y, R + px(10), 0, Math.PI * 2);
-        ctx.lineWidth = px(2.4);
+        ctx.arc(b.x, b.y, R + px(20), 0, Math.PI * 2);
+        ctx.lineWidth = px(2.6);
         ctx.strokeStyle = rgba(T.accent, pulse);
         ctx.stroke();
       }
@@ -828,30 +1111,47 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    if (mode === 'beliefs' && k >= 0.42) {
+    for (const l of Object.values(doc.links)) {
+      if (l.deleted || !l.text) continue;
+      drawLinkLabel(l, T);
+    }
+
+    if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
-        const p = worldToScreen(r.x, r.y);
-        const y = p.y + Math.max(look.rr * k, 6) + 15;
-        if (p.x < -140 || p.x > cssW + 140 || y < -30 || y > cssH + 30) continue;
         const lookB = looks.get(r.beliefId);
         const eff = lookB ? lookB.eff : 0;
-        drawPillText(r.text, p.x, y, {
-          size: 12.5,
-          weight: 500,
-          color: [240, 233, 218],
-          alpha: 0.5 + 0.45 * Math.min(1, 0.4 + look.w * 0.6 + eff * 0.3),
-          maxWidth: Math.min(cssW - 40, 190),
-          bgAlpha: 0.45,
-          strike: false,
-        });
+        const col = lookB ? lookB.color : T.reason;
+        const p = worldToScreen(r.x, r.y);
+        const rad = Math.max(look.rr * k, 6);
+        if (p.x < -220 || p.x > cssW + 220 || p.y < -280 || p.y > cssH + 280) continue;
+
+        if (showFull) {
+          if (k >= 0.3) {
+            const maxW = Math.min(300, cssW - 32);
+            const lay = fullCardLayout(r.text, p.x, p.y - rad, p.y + rad, maxW, 14, 500);
+            drawFullCard(lay, mixc(col, T.reasonHi, 0.35), false);
+          }
+        } else if (k >= 0.42) {
+          const y = p.y + rad + 15;
+          drawPillText(r.text, p.x, y, {
+            size: 12.5,
+            weight: 500,
+            color: [240, 233, 218],
+            alpha: 0.5 + 0.45 * Math.min(1, 0.4 + look.w * 0.6 + eff * 0.3),
+            maxWidth: Math.min(cssW - 40, 190),
+            bgAlpha: 0.45,
+            strike: false,
+          });
+        }
+
         if (r.tag && k >= 0.55) {
           const tc = tagColor(r.tag);
           if (tc) {
-            const ty = p.y - Math.max(look.rr * k, 6) - 16;
+            const ty = p.y - rad - 16;
             drawPillText(store.tagLabel(r.tag), p.x, ty, {
               size: 11,
               weight: 600,
@@ -864,9 +1164,7 @@ export function createCanvasView({ canvas, store, hooks }) {
           }
         }
       }
-    }
-
-    if (mode === 'action' && k >= 0.42) {
+    } else {
       for (const t of Object.values(doc.tasks)) {
         if (t.deleted) continue;
         const look = looks.get(t.beliefId);
@@ -875,39 +1173,31 @@ export function createCanvasView({ canvas, store, hooks }) {
         const m = taskMetrics(info, t, look, T, t.done);
         const col = animInto(taskColorState, t.id, m.target, ts, 950);
         const p = worldToScreen(t.x, t.y);
-        const y = p.y + Math.max(m.r * k, 6) + 15;
-        if (p.x < -140 || p.x > cssW + 140 || y < -30 || y > cssH + 30) continue;
-        const textCol = t.done ? mixc(col, [170, 186, 186], 0.55) : mixc(col, [255, 255, 255], 0.55);
-        const labelCol = mixc(textCol, T.priority, 0.55 * m.pri);
-        drawPillText(t.text, p.x, y, {
-          size: 13 + 1.5 * m.pri,
-          weight: 500 + Math.round(200 * m.pri),
-          color: labelCol,
-          alpha: Math.min(1, (t.done ? 0.45 : 0.92) + 0.08 * m.pri),
-          maxWidth: Math.min(cssW - 40, 210),
-          bgAlpha: (t.done ? 0.3 : 0.5) + 0.08 * m.pri,
-          strike: t.done,
-        });
-      }
-    }
+        const rad = Math.max(m.r * k, 6);
+        if (p.x < -220 || p.x > cssW + 220 || p.y < -280 || p.y > cssH + 280) continue;
 
-    for (const bid of looks.keys()) {
-      const b = doc.beliefs[bid];
-      if (!b || b.deleted) continue;
-      const info = lights.get(bid);
-      const look = looks.get(bid);
-      const p = worldToScreen(b.x, b.y);
-      const y = p.y + Math.max(beliefRadius(info) * k, 10) + 19;
-      if (p.x < -180 || p.x > cssW + 180 || y < -40 || y > cssH + 40) continue;
-      drawPillText(b.text, p.x, y, {
-        size: 15.5,
-        weight: 700,
-        color: mixc(look.color, [255, 255, 255], 0.74),
-        alpha: 0.72 + 0.28 * look.eff,
-        maxWidth: Math.min(cssW - 40, 260),
-        bgAlpha: 0.6,
-        strike: false,
-      });
+        if (showFull) {
+          if (k >= 0.3) {
+            const maxW = Math.min(300, cssW - 32);
+            const lay = fullCardLayout(t.text, p.x, p.y - rad, p.y + rad, maxW, 14, 500);
+            const cardCol = mixc(col, T.priority, 0.5 * m.pri);
+            drawFullCard(lay, cardCol, t.done);
+          }
+        } else if (k >= 0.42) {
+          const y = p.y + rad + 15;
+          const textCol = t.done ? mixc(col, [170, 186, 186], 0.55) : mixc(col, [255, 255, 255], 0.55);
+          const labelCol = mixc(textCol, T.priority, 0.55 * m.pri);
+          drawPillText(t.text, p.x, y, {
+            size: 13 + 1.5 * m.pri,
+            weight: 500 + Math.round(200 * m.pri),
+            color: labelCol,
+            alpha: Math.min(1, (t.done ? 0.45 : 0.92) + 0.08 * m.pri),
+            maxWidth: Math.min(cssW - 40, 210),
+            bgAlpha: (t.done ? 0.3 : 0.5) + 0.08 * m.pri,
+            strike: t.done,
+          });
+        }
+      }
     }
 
     ctx.restore();
@@ -1038,22 +1328,22 @@ export function createCanvasView({ canvas, store, hooks }) {
       const p = worldToScreen(e.x, e.y);
       let rWorld = 12;
       if (kind === 'belief') {
-        rWorld = beliefRadius(lights.get(id));
+        rWorld = beliefLayout(lights.get(id), e).R;
       } else if (kind === 'reason') {
         const info = lights.get(e.beliefId);
         rWorld = info ? reasonLook(info, e).rr : 12;
       } else {
         const info = lights.get(e.beliefId);
-        rWorld = TASK_R * (1 + 0.34 * Math.min(taskBreadth(info, e) - 1, 5));
+        rWorld = taskRadiusFor(info, e);
       }
       return { x: p.x, y: p.y - Math.max(rWorld * view.k, 12) - 12 };
     }
     if (kind === 'link') {
       const l = store.getLink(id);
       if (!l) return null;
-      const ends = linkEnds(l);
-      if (!ends) return null;
-      const c = curveBetween(ends.ea, ends.eb);
+      const g = linkCurveFor(l);
+      if (!g) return null;
+      const c = g.c;
       const p = worldToScreen(quadPoint(c.ax, c.cx, c.bx, 0.5), quadPoint(c.ay, c.cy, c.by, 0.5));
       return { x: p.x, y: p.y - 12 };
     }
@@ -1372,6 +1662,10 @@ export function createCanvasView({ canvas, store, hooks }) {
     pulse,
     setLights,
     setMode,
+    setShowFull(v) {
+      showFull = !!v;
+      requestRender();
+    },
     getSelection: () => selected,
     clearSelection,
     selectById,

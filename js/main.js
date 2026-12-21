@@ -5,6 +5,7 @@ import * as sync from './sync.js';
 import { createCanvasView } from './canvas.js';
 import { createActionWorld } from './action.js';
 import { createIntentions } from './intentions.js';
+import { createNotes } from './notes.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,7 +31,24 @@ const readerTextEl = $('reader-text');
 const readerClose = $('reader-close');
 const fabEl = $('btn-add-belief');
 const intentRoot = $('intentions');
+const notesRoot = $('notes');
+const reasonSheetEl = $('reason-sheet');
+const reasonSheetTitle = $('reason-sheet-title');
+const reasonSheetList = $('reason-sheet-list');
+const reasonSheetClose = $('reason-sheet-close');
+const prefShowFullEl = $('pref-show-full');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
+
+const PREFS_KEY = 'belief-light:prefs';
+let showFull = false;
+try {
+  const raw = localStorage.getItem(PREFS_KEY);
+  if (raw) showFull = !!JSON.parse(raw).showFull;
+} catch (err) { /* ignore */ }
+
+function savePrefs() {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ showFull })); } catch (err) { /* ignore */ }
+}
 
 let lights = store.computeLights();
 let mode = 'beliefs';
@@ -39,12 +57,18 @@ let confirmResolve = null;
 let toastTimer = 0;
 let readerId = null;
 let tagPickerId = null;
+let sheetBeliefId = null;
 
 const actionWorld = createActionWorld();
 
 const intentions = createIntentions({
   onOpenBelief(id) { openWorldFor(id); },
   onConfirm(message, okLabel) { return confirmDialog(message, okLabel); },
+});
+
+const notes = createNotes({
+  onConfirm(message, okLabel) { return confirmDialog(message, okLabel); },
+  onToast(message) { toast(message); },
 });
 
 const cv = createCanvasView({
@@ -54,6 +78,8 @@ const cv = createCanvasView({
     onSelectionChange(sel) {
       if (readerId) closeReader(false);
       if (tagPickerId) closeTagPicker();
+      if (sel && sel.kind === 'belief') openReasonSheet(sel.id);
+      else closeReasonSheet();
       if (sel) showToolbar(sel);
       else hideToolbar();
     },
@@ -136,11 +162,13 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
+  const leavingNotes = mode === 'notes';
   const enteringIntention = next === 'intention';
+  const enteringNotes = next === 'notes';
   mode = next;
 
   for (const b of viewSwitchBtns) {
@@ -151,7 +179,17 @@ function setMode(next) {
 
   closeReader(false);
   closeTagPicker();
+  closeReasonSheet();
   if (composerState) closeComposer(false);
+
+  if (leavingIntention) {
+    intentions.deactivate();
+    intentRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingNotes) {
+    notes.deactivate();
+    notesRoot.setAttribute('aria-hidden', 'true');
+  }
 
   if (enteringIntention) {
     hideToolbar();
@@ -165,12 +203,19 @@ function setMode(next) {
     return;
   }
 
-  if (leavingIntention) {
-    intentions.deactivate();
-    intentRoot.setAttribute('aria-hidden', 'true');
-    fabEl.classList.remove('hidden');
+  if (enteringNotes) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    notesRoot.classList.remove('hidden');
+    notesRoot.setAttribute('aria-hidden', 'false');
+    notes.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
   }
 
+  fabEl.classList.remove('hidden');
   cv.setMode(next);
   canvasEl.setAttribute('aria-label', next === 'action' ? 'میدان عمل' : 'بوم باورها');
   updateIntro();
@@ -256,6 +301,7 @@ function showToolbar(sel) {
       store.deleteTask(sel.id);
     }, 'danger');
   } else if (sel.kind === 'link') {
+    addToolbarButton('نوشتن روی خط', () => openLinkTextComposer(sel.id));
     addToolbarButton('حذف اتصال', () => {
       askDelete('این اتصال حذف شود؟', () => store.deleteLink(sel.id));
     }, 'danger');
@@ -370,6 +416,7 @@ function autoGrowComposer() {
 
 function openComposer(state) {
   hideToolbar();
+  closeReasonSheet();
   composerState = state;
   composerInput.value = state.initial || '';
   composerInput.placeholder = state.placeholder || '';
@@ -406,11 +453,11 @@ function closeComposer(restoreToolbar = true) {
 function submitComposer() {
   if (!composerState) return;
   const text = composerInput.value.trim();
-  if (!text) {
+  const st = composerState;
+  if (!text && !st.allowEmpty) {
     composerInput.focus();
     return;
   }
-  const st = composerState;
 
   if (st.type === 'new-belief') {
     const belief = store.createBelief(text, st.world.x, st.world.y);
@@ -424,7 +471,27 @@ function submitComposer() {
   } else if (st.type === 'edit') {
     store.setText(st.kind, st.id, text);
     closeComposer(true);
+  } else if (st.type === 'edit-link') {
+    store.setLinkText(st.id, text);
+    closeComposer(true);
   }
+}
+
+function openLinkTextComposer(id) {
+  const link = store.getLink(id);
+  if (!link) return;
+  const ea = store.getNode(link.a), eb = store.getNode(link.b);
+  if (!ea || !eb) return;
+  openComposer({
+    type: 'edit-link',
+    id,
+    world: { x: (ea.x + eb.x) / 2, y: (ea.y + eb.y) / 2 },
+    initial: link.text || '',
+    label: 'متن روی خط اتصال',
+    placeholder: 'هر چه می‌خواهی روی خط بنویس…',
+    submitLabel: 'ذخیره',
+    allowEmpty: true,
+  });
 }
 
 function openReasonComposer({ beliefId, parentId }) {
@@ -504,6 +571,124 @@ function openWorldFor(beliefId) {
   actionWorld.open(beliefId, { brightness: info ? info.rank / 10 : 0, origin: p });
 }
 
+// ---------- the reason cards sheet of a belief ----------
+
+function closeReasonSheet() {
+  if (!sheetBeliefId) return;
+  sheetBeliefId = null;
+  reasonSheetEl.classList.add('hidden');
+  reasonSheetEl.setAttribute('aria-hidden', 'true');
+  reasonSheetList.textContent = '';
+}
+
+function collectRelatedReasons() {
+  const doc = store.getDoc();
+  const belief = doc.beliefs[sheetBeliefId];
+  if (!belief || belief.deleted) return [];
+  const included = new Map();
+  const links = Object.values(doc.links).filter((l) => !l.deleted);
+
+  const own = Object.values(doc.reasons)
+    .filter((r) => !r.deleted && r.beliefId === sheetBeliefId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  const frontier = new Set([sheetBeliefId]);
+  for (const r of own) {
+    included.set(r.id, r);
+    frontier.add(r.id);
+  }
+  for (const t of Object.values(doc.tasks)) {
+    if (!t.deleted && t.beliefId === sheetBeliefId) frontier.add(t.id);
+  }
+
+  let guard = 0;
+  let grew = true;
+  while (grew && guard++ < 6) {
+    grew = false;
+    for (const l of links) {
+      const aIn = frontier.has(l.a), bIn = frontier.has(l.b);
+      if (aIn === bIn) continue;
+      const other = aIn ? l.b : l.a;
+      const r = doc.reasons[other];
+      if (r && !r.deleted) {
+        if (!included.has(r.id)) { included.set(r.id, r); grew = true; }
+        if (!frontier.has(r.id)) { frontier.add(r.id); grew = true; }
+      }
+      const t = doc.tasks[other];
+      if (t && !t.deleted && !frontier.has(t.id)) { frontier.add(t.id); grew = true; }
+    }
+  }
+
+  const rest = [];
+  for (const r of included.values()) {
+    if (r.beliefId !== sheetBeliefId) rest.push(r);
+  }
+  rest.sort((a, b) => a.createdAt - b.createdAt);
+  return [...own, ...rest];
+}
+
+function renderReasonSheet() {
+  if (!sheetBeliefId) return;
+  const belief = store.getBelief(sheetBeliefId);
+  if (!belief) { closeReasonSheet(); return; }
+  reasonSheetTitle.textContent = belief.text;
+  reasonSheetList.textContent = '';
+
+  const reasons = collectRelatedReasons();
+  if (!reasons.length) {
+    const p = document.createElement('p');
+    p.className = 'rs-empty';
+    p.textContent = 'هنوز دلیلی برای این باور نیست؛ با «افزودن دلیل» اولین دلیلش را بنویس.';
+    reasonSheetList.append(p);
+    return;
+  }
+
+  for (const r of reasons) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'rs-card';
+    card.setAttribute('aria-expanded', 'false');
+
+    const chips = document.createElement('div');
+    chips.className = 'rs-chips';
+    const other = r.beliefId !== sheetBeliefId;
+    const rel = document.createElement('span');
+    rel.className = 'rs-chip' + (other ? ' rs-chip-other' : '');
+    rel.textContent = other ? 'از باور دیگر' : (r.parentId ? 'زیرِ دلیل' : 'دلیل مستقیم');
+    chips.append(rel);
+    if (r.tag) {
+      const tchip = document.createElement('span');
+      tchip.className = 'rs-chip rs-chip-tag';
+      tchip.dataset.tag = r.tag;
+      tchip.textContent = store.tagLabel(r.tag);
+      chips.append(tchip);
+    }
+    card.append(chips);
+
+    const txt = document.createElement('div');
+    txt.className = 'rs-text';
+    txt.textContent = r.text;
+    card.append(txt);
+
+    card.addEventListener('click', () => {
+      const open = card.classList.toggle('open');
+      card.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    reasonSheetList.append(card);
+  }
+}
+
+function openReasonSheet(beliefId) {
+  const belief = store.getBelief(beliefId);
+  if (!belief) { closeReasonSheet(); return; }
+  sheetBeliefId = beliefId;
+  renderReasonSheet();
+  reasonSheetEl.classList.remove('hidden');
+  reasonSheetEl.setAttribute('aria-hidden', 'false');
+}
+
+reasonSheetClose.addEventListener('click', closeReasonSheet);
+reasonSheetEl.addEventListener('click', (e) => { if (e.target === reasonSheetEl) closeReasonSheet(); });
+
 // ---------- keeping floating things glued to the canvas ----------
 
 function positionFloating() {
@@ -558,7 +743,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes');
 }
 
 // ---------- store subscription ----------
@@ -568,7 +753,7 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media') return;
 
   if (kind !== 'move') {
     lights = store.computeLights();
@@ -587,6 +772,11 @@ store.subscribe((kind, info) => {
   if (kind === 'merged') {
     actionWorld.refresh();
     intentions.refresh();
+    notes.refresh();
+    if (sheetBeliefId) {
+      if (store.getBelief(sheetBeliefId)) renderReasonSheet();
+      else closeReasonSheet();
+    }
     if (readerId) {
       if (store.getReason(readerId)) fillReader(readerId);
       else closeReader(false);
@@ -615,6 +805,7 @@ function refreshSyncUi() {
 
 function openSettings() {
   refreshSyncUi();
+  prefShowFullEl.checked = showFull;
   settingsEl.classList.remove('hidden');
   const panel = settingsEl.querySelector('.sheet-panel');
   if (panel) panel.scrollTop = 0;
@@ -677,6 +868,14 @@ sync.onStatus((st) => {
   dot.setAttribute('aria-label', label);
   const stateEl = $('sync-state');
   if (stateEl) stateEl.textContent = st.state === 'off' ? '' : label;
+});
+
+prefShowFullEl.checked = showFull;
+prefShowFullEl.addEventListener('change', () => {
+  showFull = prefShowFullEl.checked;
+  savePrefs();
+  cv.setShowFull(showFull);
+  toast(showFull ? 'نمایش کامل روشن شد' : 'نمایش کامل خاموش شد');
 });
 
 $('btn-settings').addEventListener('click', openSettings);
@@ -796,7 +995,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
+  if (mode === 'notes' && notes.closeTransient()) return;
   if (mode === 'intention' && intentions.closeTransient()) return;
+  if (sheetBeliefId) { closeReasonSheet(); return; }
   if (tagPickerId) { closeTagPicker(); return; }
   if (readerId) { closeReader(true); return; }
   if (actionWorld.isOpen()) { actionWorld.close(); return; }
@@ -816,6 +1017,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- start ----------
 
+cv.setShowFull(showFull);
 cv.setLights(lights);
 actionWorld.setLights(lights);
 intentions.setLights(lights);

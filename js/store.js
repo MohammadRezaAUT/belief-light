@@ -32,7 +32,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'notes', 'media'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -85,7 +85,7 @@ function emptyDoc() {
   return {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
-    tables: {}, intents: {}, tableBeliefs: {},
+    tables: {}, intents: {}, tableBeliefs: {}, notes: {}, media: {},
   };
 }
 
@@ -373,7 +373,7 @@ export function addLink(a, b) {
     if (ll === low && lh === high) return l;
   }
   const now = Date.now();
-  const l = { id: uid('l'), a: low, b: high, createdAt: now, updatedAt: now, deleted: false };
+  const l = { id: uid('l'), a: low, b: high, text: '', createdAt: now, updatedAt: now, deleted: false };
   doc.links[l.id] = l;
   const pulses = new Set();
   const ba = nodeBeliefId(a), bb = nodeBeliefId(b);
@@ -394,6 +394,16 @@ export function deleteLink(id) {
   if (ba) pulses.add(ba);
   if (bb) pulses.add(bb);
   changed('change', { pulseBeliefs: [...pulses] });
+}
+
+export function setLinkText(id, text) {
+  const l = doc.links[id];
+  if (!isLive(l)) return;
+  const clean = String(text || '').trim();
+  if ((l.text || '') === clean) return;
+  l.text = clean;
+  l.updatedAt = Date.now();
+  changed('change');
 }
 
 // ---------- action world: prompts, tasks and inspiration ----------
@@ -661,6 +671,159 @@ export function deleteTableBelief(id) {
   changed('intention');
 }
 
+// ---------- notes: the inspiration & note cards ----------
+
+export const NOTE_CATEGORIES = ['الهام', 'ایده', 'نیت', 'سپاس‌گزاری', 'روزانه'];
+
+export function listNotes() {
+  const notes = Object.values(doc.notes).filter(isLive);
+  notes.sort((a, b) => {
+    if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+    return b.updatedAt - a.updatedAt;
+  });
+  return notes;
+}
+
+export function getNote(id) {
+  const n = doc.notes[id];
+  return isLive(n) ? n : null;
+}
+
+export function addNote() {
+  const now = Date.now();
+  const n = {
+    id: uid('n'), title: '', body: '', category: '', tags: [], pinned: false,
+    dateOverride: null, createdAt: now, updatedAt: now, deleted: false,
+  };
+  doc.notes[n.id] = n;
+  changed('note');
+  return n;
+}
+
+export function setNoteTitle(id, text) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const clean = String(text || '');
+  if (n.title === clean) return;
+  n.title = clean;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function setNoteBody(id, text) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const clean = String(text || '');
+  if (n.body === clean) return;
+  n.body = clean;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function setNoteCategory(id, category) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const clean = NOTE_CATEGORIES.includes(category) ? category : '';
+  if ((n.category || '') === clean) return;
+  n.category = clean;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function toggleNotePin(id) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  n.pinned = !n.pinned;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function addNoteTag(id, tag) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const clean = String(tag || '').trim().slice(0, 24);
+  if (!clean) return;
+  if (!Array.isArray(n.tags)) n.tags = [];
+  if (n.tags.includes(clean)) return;
+  n.tags.push(clean);
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function removeNoteTag(id, tag) {
+  const n = doc.notes[id];
+  if (!isLive(n) || !Array.isArray(n.tags)) return;
+  const next = n.tags.filter((t) => t !== tag);
+  if (next.length === n.tags.length) return;
+  n.tags = next;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function setNoteDate(id, override) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  let clean = null;
+  if (override && typeof override === 'object') {
+    clean = {
+      jy: Number(override.jy) || 0, jm: Number(override.jm) || 1, jd: Number(override.jd) || 1,
+      h: Number(override.h) || 0, mi: Number(override.mi) || 0,
+    };
+  }
+  n.dateOverride = clean;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function deleteNote(id) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const now = Date.now();
+  n.deleted = true;
+  n.updatedAt = now;
+  for (const m of Object.values(doc.media)) {
+    if (m.noteId === id && !m.deleted) { m.deleted = true; m.updatedAt = now; }
+  }
+  changed('note');
+}
+
+export function listNoteMedia(noteId) {
+  return Object.values(doc.media)
+    .filter((m) => isLive(m) && m.noteId === noteId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function addNoteMedia(noteId, kind, data, mime, name, duration) {
+  const n = doc.notes[noteId];
+  if (!isLive(n)) return null;
+  if (!data) return null;
+  const now = Date.now();
+  const m = {
+    id: uid('m'), noteId, kind: kind === 'voice' ? 'voice' : 'photo',
+    data: String(data), mime: String(mime || ''), name: String(name || ''),
+    duration: Number(duration) || 0, createdAt: now, updatedAt: now, deleted: false,
+  };
+  doc.media[m.id] = m;
+  n.updatedAt = now;
+  changed('media');
+  return m;
+}
+
+export function deleteNoteMedia(id) {
+  const m = doc.media[id];
+  if (!isLive(m)) return;
+  const now = Date.now();
+  m.deleted = true;
+  m.updatedAt = now;
+  const n = doc.notes[m.noteId];
+  if (isLive(n)) n.updatedAt = now;
+  changed('media');
+}
+
+export function serializedSize() {
+  try { return JSON.stringify(doc).length; } catch (err) { return 0; }
+}
+
 // ---------- light & rank ----------
 
 export function computeLights() {
@@ -739,19 +902,18 @@ export function computeLights() {
       }
     }
   }
-  for (const [tid, set] of taskBeliefSets) {
-    const t = doc.tasks[tid];
-    if (!t || t.deleted) continue;
-    const info = lights.get(t.beliefId);
-    if (info) info.taskBreadth.set(tid, set.size);
-  }
-
   for (const t of Object.values(doc.tasks)) {
     if (t.deleted) continue;
-    const info = lights.get(t.beliefId);
-    if (!info) continue;
-    info.total++;
-    if (t.done) info.done++;
+    let set = taskBeliefSets.get(t.id);
+    if (!set) set = new Set([t.beliefId]);
+    else set.add(t.beliefId);
+    for (const bid of set) {
+      const info = lights.get(bid);
+      if (!info) continue;
+      info.total++;
+      if (t.done) info.done++;
+      info.taskBreadth.set(t.id, set.size);
+    }
   }
 
   for (const [bid, info] of lights) {

@@ -28,6 +28,7 @@
       <button type="button" role="tab" data-mode="beliefs" class="active" aria-selected="true">باورها</button>
       <button type="button" role="tab" data-mode="action" aria-selected="false">عمل</button>
       <button type="button" role="tab" data-mode="intention" aria-selected="false">نیت</button>
+      <button type="button" role="tab" data-mode="notes" aria-selected="false">یادداشت</button>
     </div>
     <div class="top-actions">
       <button id="sync-dot" class="sync-dot off" type="button" aria-label="وضعیت همگام‌سازی" title="همگام‌سازی خاموش است"></button>
@@ -123,6 +124,45 @@
     </div>
   </section>
 
+  <section id="reason-sheet" class="reason-sheet hidden" aria-hidden="true" role="dialog" aria-label="دلیل‌های این باور">
+    <div class="rs-panel">
+      <header class="rs-head">
+        <div class="rs-title-wrap">
+          <div class="rs-kicker">دلیل‌ها</div>
+          <h2 id="reason-sheet-title" class="rs-title"></h2>
+        </div>
+        <button id="reason-sheet-close" class="btn small" type="button">بستن</button>
+      </header>
+      <p class="rs-hint">همهٔ دلیل‌هایی که به این باور وصل‌اند یا به آن ربط دارند؛ روی هر کارت بزن تا متن کاملش را ببینی.</p>
+      <div id="reason-sheet-list" class="rs-list"></div>
+    </div>
+  </section>
+
+  <section id="notes" class="notes hidden" aria-hidden="true" aria-labelledby="notes-title">
+    <div class="notes-inner">
+      <header class="notes-head">
+        <div>
+          <div class="nt-kicker">الهام و یادداشت</div>
+          <h1 id="notes-title" class="nt-title">یادداشت‌ها</h1>
+        </div>
+        <button id="note-add" class="btn primary" type="button">+ یادداشت تازه</button>
+      </header>
+      <div id="notes-list-view">
+        <div class="notes-search">
+          <input id="notes-search" type="search" placeholder="جست‌وجو در یادداشت‌ها…" aria-label="جست‌وجو">
+        </div>
+        <div id="notes-cats" class="notes-cats" role="tablist" aria-label="دسته‌ها"></div>
+        <div id="notes-list" class="notes-list"></div>
+      </div>
+      <div id="note-editor" class="note-editor hidden"></div>
+    </div>
+  </section>
+
+  <div id="photo-viewer" class="photo-viewer hidden" role="dialog" aria-label="نمایش عکس">
+    <img id="photo-viewer-img" alt="">
+    <button id="photo-viewer-close" class="photo-viewer-close" type="button" aria-label="بستن عکس">×</button>
+  </div>
+
   <div id="feeling-picker" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="feeling-picker-title">
     <div class="sheet-panel">
       <div class="sheet-head">
@@ -152,6 +192,17 @@
         <h2 id="settings-title">تنظیمات</h2>
         <button id="settings-close" class="btn small" type="button">بستن</button>
       </div>
+
+      <section>
+        <h3>نمایش</h3>
+        <label class="switch-row">
+          <input id="pref-show-full" type="checkbox">
+          <span>
+            <strong>نمایش کامل دلیل‌ها و متن‌ها</strong>
+            <em>متن کامل دلیل‌ها و کارها در کادر شیشه‌ای زیر هر گره نشان داده می‌شود تا امتحان کنی در صفحه جا می‌شود یا نه.</em>
+          </span>
+        </label>
+      </section>
 
       <section>
         <h3>همگام‌سازی بین گوشی و لپ‌تاپ</h3>
@@ -214,6 +265,10 @@
           <li>در نمای «عمل» بالا، همان باورها با کارهایشان دیده می‌شوند؛ دوبار روی کار، تیک می‌خورد.</li>
           <li>در نمای عمل، کاری که به چند باور وصل شود بزرگ‌تر و طلایی می‌شود (اولیت بالاتر) و رنگش با گذار عوض می‌شود؛ باورها هم با اتصال‌های بیشتر بزرگ‌تر می‌شوند.</li>
           <li>نمای «نیت»: با «+ حرف تازه» یک حرف بساز؛ روی حرف بزن تا جدولش باز شود. سمت راست نیت‌ها (افکار) و سمت چپ احساسات (از باورهای صفحه‌ات) است؛ هر دو قابل افزودن و حذف‌اند و با زدن روی هر احساس، میدان عملش باز می‌شود.</li>
+          <li>با زدن روی هر باور، کارت‌های دلیل‌هایش پایین صفحه باز می‌شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
+          <li>در تنظیمات، «نمایش کامل» را روشن یا خاموش کن تا متن کامل دلیل‌ها در کادر شیشه‌ای امتحان شود؛ متن باور هم داخل دایرهٔ خودش جا می‌گیرد و دایره به اندازهٔ متن بزرگ می‌شود.</li>
+          <li>یک اتصال را انتخاب کن و «نوشتن روی خط» را بزن تا متن روی خود خط، وسط آن و در راستای خط بنشیند.</li>
+          <li>نمای «یادداشت»: یادداشت با تاریخ و ساعت شمسی، عکس، ویس، دسته و برچسب؛ مثل Notes گوشی، با سنجاق و جست‌وجو.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>
         </ul>
       </section>
