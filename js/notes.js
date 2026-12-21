@@ -96,6 +96,30 @@ function blobToDataUrl(blob) {
   });
 }
 
+async function copyClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) { /* try the old way */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (err) {
+    return false;
+  }
+}
+
 export function createNotes({ onConfirm, onToast } = {}) {
   const root = document.getElementById('notes');
   const listView = document.getElementById('notes-list-view');
@@ -431,6 +455,22 @@ export function createNotes({ onConfirm, onToast } = {}) {
     const actions = document.createElement('div');
     actions.className = 'nt-ed-actions';
 
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn small';
+    copyBtn.textContent = 'کپی متن';
+    copyBtn.addEventListener('click', async () => {
+      const now = getNote(editorId);
+      if (!now) return;
+      const parts = [];
+      if ((now.title || '').trim()) parts.push(now.title.trim());
+      if ((now.body || '').trim()) parts.push(now.body.trim());
+      const txt = parts.join('\n\n');
+      if (!txt) { toast('چیزی برای کپی نیست'); return; }
+      const ok = await copyClipboard(txt);
+      toast(ok ? 'متن یادداشت کپی شد' : 'کپی نشد');
+    });
+
     const pinBtn = document.createElement('button');
     pinBtn.type = 'button';
     pinBtn.className = 'btn small' + (note.pinned ? ' active-soft' : '');
@@ -458,7 +498,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
       closeEditor();
     });
 
-    actions.append(pinBtn, delBtn);
+    actions.append(copyBtn, pinBtn, delBtn);
     head.append(back, actions);
 
     // dates

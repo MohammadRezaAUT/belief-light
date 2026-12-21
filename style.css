@@ -1714,3 +1714,28 @@ details.connect-wrap summary { padding: 4px 0; font-size: 13.5px; color: #cbbfa8
   .nt-ed-title { font-size: 16.5px; }
   .nt-photo { width: 80px; height: 80px; }
 }
+
+/* ---------- the inspiration box in the action world ---------- */
+
+.inspire {
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(120, 240, 200, 0.16);
+  background: rgba(6, 22, 22, 0.55);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 0 24px rgba(90, 230, 190, 0.05);
+  margin-bottom: 14px;
+}
+.inspire .q-label {
+  margin-bottom: 8px;
+  font-size: 15.5px;
+  color: #8cf2d6;
+}
+#world-inspiration {
+  min-height: 112px;
+  max-height: 36vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  font-size: 16px;
+  line-height: 2;
+  padding: 12px 13px;
+}

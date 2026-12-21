@@ -78,8 +78,7 @@ const cv = createCanvasView({
     onSelectionChange(sel) {
       if (readerId) closeReader(false);
       if (tagPickerId) closeTagPicker();
-      if (sel && sel.kind === 'belief') openReasonSheet(sel.id);
-      else closeReasonSheet();
+      if (sheetBeliefId && (!sel || sel.kind !== 'belief' || sel.id !== sheetBeliefId)) closeReasonSheet();
       if (sel) showToolbar(sel);
       else hideToolbar();
     },
@@ -226,6 +225,37 @@ for (const b of viewSwitchBtns) {
   b.addEventListener('click', () => setMode(b.dataset.mode));
 }
 
+const viewFitBtn = $('view-fit');
+const viewResetBtn = $('view-reset');
+
+function fitViewToBeliefs() {
+  const beliefs = store.listBeliefs();
+  if (!beliefs.length) { toast('هنوز باوری نساخته‌ای'); return; }
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const b of beliefs) {
+    if (b.x < minX) minX = b.x;
+    if (b.x > maxX) maxX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.y > maxY) maxY = b.y;
+  }
+  const spanX = Math.max(360, maxX - minX + 360);
+  const spanY = Math.max(360, maxY - minY + 360);
+  const W = window.innerWidth;
+  const Hh = window.innerHeight;
+  const k = Math.min(1, Math.max(0.14, Math.min((W - 32) / spanX, (Hh - 180) / spanY)));
+  cv.setView({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k });
+  toast('همهٔ باورها در صفحه جا شد');
+}
+
+if (viewFitBtn) viewFitBtn.addEventListener('click', fitViewToBeliefs);
+if (viewResetBtn) {
+  viewResetBtn.addEventListener('click', () => {
+    const v = store.getView();
+    cv.setView({ x: v.x, y: v.y, k: 1 });
+    toast('زوم ۱۰۰٪ شد');
+  });
+}
+
 // ---------- node toolbar ----------
 
 function hideToolbar() {
@@ -267,6 +297,10 @@ function showToolbar(sel) {
     });
     addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
+    addToolbarButton('همهٔ دلیل‌ها', () => {
+      if (sheetBeliefId === sel.id) closeReasonSheet();
+      else openReasonSheet(sel.id);
+    });
     addToolbarButton('ویرایش', () => openEditComposer('belief', sel.id));
     addToolbarButton('حذف', () => {
       askDelete('این باور و همهٔ دلیل‌ها و کارهایش حذف شود؟', () => store.deleteBelief(sel.id));
@@ -992,6 +1026,26 @@ composerInput.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (mode !== 'beliefs' && mode !== 'action') return;
+    if (!confirmEl.classList.contains('hidden')) return;
+    const sel = cv.getSelection();
+    if (!sel) return;
+    e.preventDefault();
+    if (sel.kind === 'belief') {
+      askDelete('این باور و همهٔ دلیل‌ها و کارهایش حذف شود؟', () => store.deleteBelief(sel.id));
+    } else if (sel.kind === 'reason') {
+      askDelete('این دلیل و دلیل‌های زیرش حذف شود؟', () => store.deleteReason(sel.id));
+    } else if (sel.kind === 'task') {
+      hideToolbar();
+      store.deleteTask(sel.id);
+    } else if (sel.kind === 'link') {
+      askDelete('این اتصال حذف شود؟', () => store.deleteLink(sel.id));
+    }
+    return;
+  }
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
