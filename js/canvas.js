@@ -1,14 +1,13 @@
 // Belief Light — the infinite dark canvases: «باورها» and «عمل»
 // lights, branches, links, tags, spectrum rank and gestures
 
+import { buildTheme } from './themes.js';
+
 const BELIEF_R = 30;
 const TASK_R = 7;
 const BELIEF_MIN_EFF = 0.56;
 const MIN_K = 0.12;
 const MAX_K = 4.5;
-
-const WARM = [255, 204, 130];
-const WARM_HI = [255, 232, 180];
 
 const TAG_COLOR = {
   agahi: [204, 168, 255],
@@ -16,28 +15,7 @@ const TAG_COLOR = {
   shohud: [150, 240, 205],
 };
 
-const THEME = {
-  beliefs: {
-    bg: '#05060c',
-    star: [182, 202, 255],
-    link: [112, 190, 255],
-    linkHi: [178, 228, 255],
-    accent: [140, 216, 255],
-    reason: [255, 204, 130],
-    reasonHi: [255, 232, 180],
-  },
-  action: {
-    bg: '#03100f',
-    star: [140, 235, 208],
-    link: [84, 226, 190],
-    linkHi: [162, 246, 222],
-    accent: [128, 255, 208],
-    task: [120, 236, 200],
-    taskHi: [196, 255, 236],
-    aura: [88, 232, 196],
-    priority: [255, 226, 130],
-  },
-};
+function rgbCss(c) { return `rgb(${c[0]}, ${c[1]}, ${c[2]})`; }
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function mix(a, b, t) { return a + (b - a) * t; }
@@ -83,6 +61,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   let lights = new Map();
   let view = { ...store.getView() };
   let mode = 'beliefs';
+  let ct = buildTheme('amber').canvas;
   let selected = null;
   let linkSource = null;
   let pulses = new Map();
@@ -356,7 +335,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     const bx = x - w / 2 - padX, by = y - h / 2;
     if (bx > cssW + 4 || bx + w + padX * 2 < -4) return;
     roundedRect(bx, by, w + padX * 2, h, h / 2);
-    ctx.fillStyle = `rgba(5, 6, 12, ${opt.bgAlpha})`;
+    ctx.fillStyle = rgba(ct.pillBg, opt.bgAlpha);
     ctx.fill();
     ctx.fillStyle = rgba(opt.color, opt.alpha);
     ctx.fillText(shown, x, y + 0.5);
@@ -422,15 +401,16 @@ export function createCanvasView({ canvas, store, hooks }) {
   function drawFullCard(lay, color, strike) {
     if (!lay) return;
     const { x, y, w, h, lines, lineH, padX, padY, size } = lay;
+    const T = ct;
     ctx.save();
     roundedRect(x, y, w, h, 14);
-    ctx.shadowColor = rgba(color, 0.32);
+    ctx.shadowColor = T.light ? 'rgba(30, 22, 16, 0.2)' : rgba(color, 0.32);
     ctx.shadowBlur = 16;
     ctx.shadowOffsetY = 5;
     const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, 'rgba(24, 26, 46, 0.72)');
-    g.addColorStop(0.5, 'rgba(14, 16, 32, 0.66)');
-    g.addColorStop(1, 'rgba(8, 10, 22, 0.7)');
+    g.addColorStop(0, rgba(T.cardBg, T.light ? 0.94 : 0.72));
+    g.addColorStop(0.5, rgba(T.cardMid, T.light ? 0.94 : 0.66));
+    g.addColorStop(1, rgba(T.cardBot, T.light ? 0.95 : 0.7));
     ctx.fillStyle = g;
     ctx.fill();
     ctx.shadowColor = 'rgba(0, 0, 0, 0)';
@@ -439,9 +419,9 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     roundedRect(x, y, w, h, 14);
     const tint = ctx.createLinearGradient(x, y, x + w, y + h);
-    tint.addColorStop(0, rgba(color, 0.16));
-    tint.addColorStop(0.55, rgba(color, 0.05));
-    tint.addColorStop(1, rgba(color, 0.12));
+    tint.addColorStop(0, rgba(color, T.light ? 0.1 : 0.16));
+    tint.addColorStop(0.55, rgba(color, T.light ? 0.03 : 0.05));
+    tint.addColorStop(1, rgba(color, T.light ? 0.08 : 0.12));
     ctx.fillStyle = tint;
     ctx.fill();
 
@@ -454,14 +434,14 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.moveTo(x + 12, y + 1.2);
     ctx.lineTo(x + w - 12, y + 1.2);
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.strokeStyle = T.light ? 'rgba(255, 255, 255, 0.6)' : 'rgba(255, 255, 255, 0.16)';
     ctx.stroke();
 
     ctx.font = `${lay.weight} ${size}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const textColor = strike ? mixc(color, [170, 186, 190], 0.45) : mixc([255, 244, 228], color, 0.28);
+    const textColor = strike ? mixc(color, [170, 186, 190], 0.45) : mixc(T.cardText, color, 0.28);
     ctx.fillStyle = rgba(textColor, strike ? 0.55 : 0.96);
     for (let i = 0; i < lines.length; i++) {
       const ly = y + padY + lineH * (i + 0.5);
@@ -504,21 +484,22 @@ export function createCanvasView({ canvas, store, hooks }) {
     const lay = linkLabelLayout(l);
     if (!lay) return;
     const hiCol = mode === 'beliefs' ? T.reasonHi : T.taskHi;
+    const txtCol = ct.light ? T.reason : hiCol;
     ctx.save();
     ctx.translate(lay.x, lay.y);
     ctx.rotate(lay.angle);
     roundedRect(-lay.w / 2, -lay.h / 2, lay.w, lay.h, lay.h / 2);
-    ctx.fillStyle = 'rgba(5, 6, 12, 0.68)';
+    ctx.fillStyle = rgba(ct.pillBg, 0.76);
     ctx.fill();
     roundedRect(-lay.w / 2, -lay.h / 2, lay.w, lay.h, lay.h / 2);
     ctx.lineWidth = 1;
-    ctx.strokeStyle = rgba(hiCol, 0.5);
+    ctx.strokeStyle = rgba(txtCol, 0.5);
     ctx.stroke();
     ctx.font = `${lay.weight} ${lay.size}px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = rgba(hiCol, 0.96);
+    ctx.fillStyle = rgba(txtCol, 0.96);
     ctx.fillText(lay.shown, 0, 0.5);
     ctx.restore();
   }
@@ -664,6 +645,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawStars(theme, minX, maxX, minY, maxY) {
     const k = view.k;
+    const starCol = mode === 'action' ? theme.starAction : theme.star;
     let cell = 260;
     let guard = 0;
     while (cell * k < 90 && guard++ < 12) cell *= 2;
@@ -681,41 +663,41 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (h3 < 0.22) continue;
         const p = worldToScreen((gx + h1) * cell, (gy + h2) * cell);
         const size = 0.8 + h1 * 1.4;
-        ctx.fillStyle = rgba(theme.star, 0.07 + 0.2 * h2);
+        ctx.fillStyle = rgba(starCol, 0.07 + 0.2 * h2);
         ctx.fillRect(p.x, p.y, size, size);
       }
     }
   }
 
   function drawActionAurora() {
-    const T = THEME.action;
+    const T = ct;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
     let g = ctx.createRadialGradient(
       cssW * 0.2, cssH * 0.12, 0,
       cssW * 0.2, cssH * 0.12, Math.max(cssW, cssH) * 0.8
     );
-    g.addColorStop(0, 'rgba(68, 232, 186, 0.11)');
-    g.addColorStop(0.45, 'rgba(68, 232, 186, 0.035)');
-    g.addColorStop(1, 'rgba(68, 232, 186, 0)');
+    g.addColorStop(0, rgba(T.auroraA, T.light ? 0.16 : 0.11));
+    g.addColorStop(0.45, rgba(T.auroraA, T.light ? 0.05 : 0.035));
+    g.addColorStop(1, rgba(T.auroraA, 0));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, cssW, cssH);
     g = ctx.createRadialGradient(
       cssW * 0.86, cssH * 0.2, 0,
       cssW * 0.86, cssH * 0.2, Math.max(cssW, cssH) * 0.72
     );
-    g.addColorStop(0, 'rgba(138, 118, 255, 0.085)');
-    g.addColorStop(0.5, 'rgba(138, 118, 255, 0.028)');
-    g.addColorStop(1, 'rgba(138, 118, 255, 0)');
+    g.addColorStop(0, rgba(T.auroraB, T.light ? 0.13 : 0.085));
+    g.addColorStop(0.5, rgba(T.auroraB, T.light ? 0.04 : 0.028));
+    g.addColorStop(1, rgba(T.auroraB, 0));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, cssW, cssH);
     ctx.restore();
   }
 
   function drawLights(doc, looks, B) {
-    const T = THEME[mode];
+    const T = ct;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
 
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
@@ -727,7 +709,9 @@ export function createCanvasView({ canvas, store, hooks }) {
       const extra = layout ? Math.max(0, layout.R - BELIEF_R) * 3.2 : 0;
       const R = 90 + 1500 * eff + extra;
       if (b.x + R < B.x0 || b.x - R > B.x1 || b.y + R < B.y0 || b.y - R > B.y1) continue;
-      const a0 = 0.035 + 0.42 * eff + 0.1 * look.pulse;
+      const a0 = T.light
+        ? 0.03 + 0.2 * eff + 0.04 * look.pulse
+        : 0.035 + 0.42 * eff + 0.1 * look.pulse;
       const col = mode === 'action' ? mixc(look.color, T.aura, 0.42) : look.color;
       const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, R);
       g.addColorStop(0, rgba(col, a0));
@@ -754,7 +738,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (r.x + R < B.x0 || r.x - R > B.x1 || r.y + R < B.y0 || r.y - R > B.y1) continue;
         const lookB = looks.get(r.beliefId);
         const eff = lookB ? lookB.eff : 0;
-        const a0 = (0.05 + 0.035 * n) * (0.35 + 0.65 * look.w) * (0.5 + 0.5 * eff);
+        const a0 = (T.light ? 0.55 : 1) * (0.05 + 0.035 * n) * (0.35 + 0.65 * look.w) * (0.5 + 0.5 * eff);
         const g = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, R);
         g.addColorStop(0, rgba(T.reasonHi, a0));
         g.addColorStop(0.45, rgba(T.reason, a0 * 0.45));
@@ -775,7 +759,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (r.x + R < B.x0 || r.x - R > B.x1 || r.y + R < B.y0 || r.y - R > B.y1) continue;
         const lookB = looks.get(r.beliefId);
         const eff = lookB ? lookB.eff : 0;
-        const a0 = (0.14 + 0.08 * Math.min(look.growCount, 6)) * (0.6 + 0.4 * eff);
+        const a0 = (T.light ? 0.6 : 1) * (0.14 + 0.08 * Math.min(look.growCount, 6)) * (0.6 + 0.4 * eff);
         const tg = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, R);
         tg.addColorStop(0, rgba(tc, a0));
         tg.addColorStop(0.5, rgba(tc, a0 * 0.4));
@@ -791,9 +775,9 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawBranches(doc, looks, B) {
     if (mode !== 'beliefs') return;
-    const T = THEME.beliefs;
+    const T = ct;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
     ctx.lineCap = 'round';
     for (const r of Object.values(doc.reasons)) {
       if (r.deleted) continue;
@@ -815,14 +799,15 @@ export function createCanvasView({ canvas, store, hooks }) {
       const lookB = looks.get(r.beliefId);
       const eff = lookB ? lookB.eff : 0;
       const growB = 1 + 0.16 * Math.min(look.growCount, 10);
+      const mult = T.light ? 2.8 : 1;
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
       ctx.lineWidth = px((7 + 5 * look.w) * (1 + 0.10 * Math.min(look.kids, 6)));
-      ctx.strokeStyle = rgba(T.reason, (0.04 + 0.07 * eff) * (0.4 + 0.6 * look.w) * growB);
+      ctx.strokeStyle = rgba(T.reason, (0.04 + 0.07 * eff) * mult * (0.4 + 0.6 * look.w) * growB);
       ctx.stroke();
       ctx.lineWidth = px((1.2 + 1.6 * look.w) * (1 + 0.10 * Math.min(look.kids, 6)));
-      ctx.strokeStyle = rgba(T.reasonHi, (0.18 + 0.5 * eff) * (0.35 + 0.65 * look.w) * growB);
+      ctx.strokeStyle = rgba(T.reasonHi, (0.18 + 0.5 * eff) * (T.light ? 1.4 : 1) * (0.35 + 0.65 * look.w) * growB);
       ctx.stroke();
     }
     ctx.restore();
@@ -830,9 +815,9 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawActionBranches(doc, looks, B, ts) {
     if (mode !== 'action') return;
-    const T = THEME.action;
+    const T = ct;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
     ctx.lineCap = 'round';
     for (const t of Object.values(doc.tasks)) {
       if (t.deleted) continue;
@@ -848,25 +833,26 @@ export function createCanvasView({ canvas, store, hooks }) {
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
       const col = animInto(taskColorState, t.id, m.target, ts, 950);
+      const mult = T.light ? 2.6 : 1;
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
       ctx.lineWidth = px((t.done ? 6.5 : 4.5) * (1 + 0.25 * m.pri));
-      ctx.strokeStyle = rgba(col, (t.done ? 0.09 : 0.045) * (1 + 0.8 * m.pri));
+      ctx.strokeStyle = rgba(col, (t.done ? 0.09 : 0.045) * (1 + 0.8 * m.pri) * mult);
       ctx.stroke();
       ctx.lineWidth = px((t.done ? 2 : 1.2) * (1 + 0.4 * m.pri));
-      ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.25), (t.done ? 0.42 : 0.15) * (1 + 1.2 * m.pri));
+      ctx.strokeStyle = rgba(mixc(col, T.branchMix, 0.25), (t.done ? 0.42 : 0.15) * (1 + 1.2 * m.pri) * (T.light ? 1.4 : 1));
       ctx.stroke();
     }
     ctx.restore();
   }
 
   function drawLinks(doc, looks, B) {
-    const T = THEME[mode];
+    const T = ct;
     const baseCol = mode === 'beliefs' ? T.reason : T.task;
     const hiCol = mode === 'beliefs' ? T.reasonHi : T.taskHi;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
     ctx.lineCap = 'round';
     for (const l of Object.values(doc.links)) {
       if (l.deleted) continue;
@@ -880,21 +866,22 @@ export function createCanvasView({ canvas, store, hooks }) {
       const la = ba ? looks.get(ba) : null, lb = bb ? looks.get(bb) : null;
       const eff = ((la ? la.eff : 0) + (lb ? lb.eff : 0)) / 2;
       const isSel = selected && selected.kind === 'link' && selected.id === l.id;
+      const mult = T.light ? 2.8 : 1;
       ctx.beginPath();
       ctx.moveTo(c.ax, c.ay);
       ctx.quadraticCurveTo(c.cx, c.cy, c.bx, c.by);
       ctx.lineWidth = px(isSel ? 11 : 8);
-      ctx.strokeStyle = rgba(baseCol, 0.04 + 0.07 * eff + (isSel ? 0.07 : 0));
+      ctx.strokeStyle = rgba(baseCol, (0.04 + 0.07 * eff) * mult + (isSel ? 0.07 : 0));
       ctx.stroke();
       ctx.lineWidth = px(isSel ? 2.4 : 1.5);
-      ctx.strokeStyle = rgba(hiCol, 0.18 + 0.5 * eff + (isSel ? 0.28 : 0));
+      ctx.strokeStyle = rgba(hiCol, (0.18 + 0.5 * eff) * (T.light ? 1.4 : 1) + (isSel ? 0.28 : 0));
       ctx.stroke();
     }
     ctx.restore();
   }
 
   function drawNodes(doc, looks, ts, B) {
-    const T = THEME[mode];
+    const T = ct;
     const k = view.k;
     ctx.save();
 
@@ -912,8 +899,8 @@ export function createCanvasView({ canvas, store, hooks }) {
         const rr = look.rr;
 
         const tc = tagColor(r.tag);
-        const fillCol = tc ? mixc(WARM, tc, 0.55) : WARM;
-        const rimCol = tc ? mixc(WARM_HI, tc, 0.5) : WARM_HI;
+        const fillCol = tc ? mixc(T.reason, tc, 0.55) : T.reason;
+        const rimCol = tc ? mixc(T.reasonHi, tc, 0.5) : T.reasonHi;
         ctx.beginPath();
         ctx.arc(r.x, r.y, rr, 0, Math.PI * 2);
         ctx.fillStyle = rgba(fillCol, Math.min(1, (0.22 + 0.78 * look.w * (0.3 + 0.7 * eff)) * growB));
@@ -1002,7 +989,7 @@ export function createCanvasView({ canvas, store, hooks }) {
           );
           g.addColorStop(0, rgba(mixc(col, [255, 255, 255], 0.55), 0.92));
           g.addColorStop(0.65, rgba(col, 0.88));
-          g.addColorStop(1, rgba(mixc(col, [4, 16, 16], 0.5), 0.9));
+          g.addColorStop(1, rgba(mixc(col, T.edge, 0.5), 0.9));
           ctx.beginPath();
           ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
           ctx.fillStyle = g;
@@ -1067,15 +1054,15 @@ export function createCanvasView({ canvas, store, hooks }) {
         p.x - R * 0.2, p.y - R * 0.24, R * 0.08,
         p.x, p.y, R
       );
-      g.addColorStop(0, rgba(mixc([15, 17, 32], col, 0.22), 0.9));
-      g.addColorStop(0.7, rgba(mixc([7, 9, 18], col, 0.34), 0.94));
-      g.addColorStop(1, rgba(mixc([4, 6, 14], col, 0.66), 0.96));
+      g.addColorStop(0, rgba(mixc(T.beliefBody, col, 0.22), 0.9));
+      g.addColorStop(0.7, rgba(mixc(T.beliefMid, col, 0.34), 0.94));
+      g.addColorStop(1, rgba(mixc(T.beliefEdge, col, 0.66), 0.96));
       ctx.beginPath();
       ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
       ctx.lineWidth = 2.4 + 2 * eff;
-      ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.24), 0.78 + 0.2 * eff);
+      ctx.strokeStyle = rgba(mixc(col, T.rimMix, 0.24), 0.78 + 0.2 * eff);
       ctx.stroke();
 
       // the belief words, wrapped inside the circle
@@ -1085,7 +1072,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         ctx.direction = 'rtl';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = rgba(mixc([255, 247, 232], col, 0.2), 0.96);
+        ctx.fillStyle = rgba(mixc(T.beliefText, col, 0.2), 0.96);
         const lh = layout.lineH * scale;
         const topY = p.y - ((layout.lines.length - 1) * lh) / 2;
         for (let i = 0; i < layout.lines.length; i++) {
@@ -1141,7 +1128,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function drawLabels(doc, looks, ts) {
     const k = view.k;
-    const T = THEME[mode];
+    const T = ct;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.direction = 'rtl';
@@ -1179,7 +1166,7 @@ export function createCanvasView({ canvas, store, hooks }) {
           drawPillText(r.text, p.x, y, {
             size: 12.5,
             weight: 500,
-            color: tc ? mixc([240, 233, 218], tc, 0.3) : [240, 233, 218],
+            color: tc ? mixc(T.pillText, tc, 0.3) : T.pillText,
             alpha: 0.5 + 0.45 * Math.min(1, 0.4 + look.w * 0.6 + eff * 0.3),
             maxWidth: Math.min(cssW - 40, 190),
             bgAlpha: 0.45,
@@ -1260,7 +1247,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function renderNow(ts) {
     if (!cssW || !cssH) return;
-    const T = THEME[mode];
+    const T = ct;
     const k = view.k;
     const doc = store.getDoc();
 
@@ -1290,7 +1277,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = T.bg;
+    ctx.fillStyle = rgbCss(mode === 'action' ? T.actionBg : T.bg);
     ctx.fillRect(0, 0, cssW, cssH);
 
     if (mode === 'action') drawActionAurora();
@@ -1700,6 +1687,10 @@ export function createCanvasView({ canvas, store, hooks }) {
     pulse,
     setLights,
     setMode,
+    setTheme(theme) {
+      ct = theme || buildTheme('amber').canvas;
+      requestRender();
+    },
     setView(next) {
       view = { x: next.x, y: next.y, k: next.k };
       store.setView(view);

@@ -44,11 +44,20 @@ export function faNum(value) {
   return String(value).replace(/\d/g, (d) => map[Number(d)]);
 }
 
+let activeSpectrum = SPECTRUM;
+
+export function setSpectrum(list) {
+  if (Array.isArray(list) && list.length >= 2) {
+    activeSpectrum = list.map((c) => [Number(c[0]) || 0, Number(c[1]) || 0, Number(c[2]) || 0]);
+  }
+}
+
 export function rankColor(rank) {
-  const t = (Math.max(0, Math.min(10, Number(rank) || 0)) / 10) * (SPECTRUM.length - 1);
-  const i = Math.min(SPECTRUM.length - 2, Math.floor(t));
+  const spec = activeSpectrum;
+  const t = (Math.max(0, Math.min(10, Number(rank) || 0)) / 10) * (spec.length - 1);
+  const i = Math.min(spec.length - 2, Math.floor(t));
   const f = t - i;
-  const a = SPECTRUM[i], b = SPECTRUM[i + 1];
+  const a = spec[i], b = spec[i + 1];
   return [
     Math.round(a[0] + (b[0] - a[0]) * f),
     Math.round(a[1] + (b[1] - a[1]) * f),
@@ -256,6 +265,16 @@ export function setReasonTag(id, tag) {
   changed('change');
 }
 
+export function setReasonBrief(id, brief) {
+  const r = doc.reasons[id];
+  if (!isLive(r)) return;
+  const v = !!brief;
+  if (!!r.brief === v) return;
+  r.brief = v;
+  r.updatedAt = Date.now();
+  changed('change');
+}
+
 export function markMoved() {
   doc.updatedAt = Date.now();
   scheduleSave();
@@ -353,7 +372,7 @@ export function addReason(beliefId, parentId, text, x, y) {
   const now = Date.now();
   const r = {
     id: uid('r'), beliefId, parentId: parentId || null, text: text.trim(),
-    tag: '', x, y, createdAt: now, updatedAt: now, deleted: false,
+    tag: '', brief: false, x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.reasons[r.id] = r;
   changed('change', { pulseBeliefs: [beliefId] });

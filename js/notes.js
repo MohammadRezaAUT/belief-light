@@ -399,7 +399,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
   function grow(ta) {
     if (!ta || ta.tagName !== 'TEXTAREA') return;
     ta.style.height = 'auto';
-    const max = Math.max(140, Math.round(window.innerHeight * 0.5));
+    const max = Math.max(180, Math.round(window.innerHeight * 2.4));
     ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
   }
 
@@ -871,6 +871,14 @@ export function createNotes({ onConfirm, onToast } = {}) {
   }
 
   // ---------- public ----------
+
+  root.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+    setTimeout(() => {
+      try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { /* ignore */ }
+    }, 280);
+  });
 
   searchEl.addEventListener('input', () => {
     query = searchEl.value || '';

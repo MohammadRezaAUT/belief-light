@@ -105,7 +105,10 @@
   <div id="reader" class="reader hidden" role="dialog" aria-label="متن کامل دلیل">
     <div class="reader-head">
       <span id="reader-tag" class="reader-tag hidden"></span>
-      <button id="reader-close" class="reader-close" type="button" aria-label="بستن متن">×</button>
+      <div class="reader-actions">
+        <button id="reader-mode" class="btn small" type="button" aria-pressed="false">خلاصه</button>
+        <button id="reader-close" class="reader-close" type="button" aria-label="بستن متن">×</button>
+      </div>
     </div>
     <div id="reader-text" class="reader-text"></div>
   </div>
@@ -194,6 +197,25 @@
       </div>
 
       <section>
+        <h3>تم و رنگ</h3>
+        <p>یک تم کامل انتخاب کن؛ پس‌زمینه، پنل‌ها، دکمه‌ها، بوم باورها و میدان عمل همه با هم عوض می‌شوند.</p>
+        <div id="theme-list" class="theme-list" role="radiogroup" aria-label="تم‌ها"></div>
+        <details class="theme-custom-wrap">
+          <summary>شخصی‌سازی کامل رنگ‌ها</summary>
+          <div class="theme-custom" id="theme-custom">
+            <label class="tc-field"><span>پس‌زمینه</span><input type="color" id="tc-bg" aria-label="رنگ پس‌زمینه"></label>
+            <label class="tc-field"><span>پنل‌ها</span><input type="color" id="tc-panel" aria-label="رنگ پنل"></label>
+            <label class="tc-field"><span>متن</span><input type="color" id="tc-ink" aria-label="رنگ متن"></label>
+            <label class="tc-field"><span>رنگ اصلی</span><input type="color" id="tc-accent" aria-label="رنگ اصلی"></label>
+            <label class="tc-field"><span>رنگ دلیل‌ها</span><input type="color" id="tc-reason" aria-label="رنگ دلیل‌ها"></label>
+            <label class="tc-field"><span>اول طیف باور</span><input type="color" id="tc-spec-a" aria-label="رنگ اول طیف"></label>
+            <label class="tc-field"><span>آخر طیف باور</span><input type="color" id="tc-spec-b" aria-label="رنگ آخر طیف"></label>
+            <p class="hint">هر رنگ را که عوض کنی، همان لحظه روی همه‌جا اعمال و ذخیره می‌شود.</p>
+          </div>
+        </details>
+      </section>
+
+      <section>
         <h3>نمایش</h3>
         <label class="switch-row">
           <input id="pref-show-full" type="checkbox">
@@ -274,6 +296,8 @@
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>
           <li>در تنظیمات، «نمایش کامل» را روشن یا خاموش کن تا متن کامل دلیل‌ها در کادر شیشه‌ای امتحان شود؛ متن باور هم داخل دایرهٔ خودش جا می‌گیرد و دایره به اندازهٔ متن بزرگ می‌شود.</li>
+          <li>در خواندن هر دلیل، دکمهٔ «خلاصه» متنش را دوخطی و جمع‌وجور می‌کند و «متن کامل» برش می‌گرداند؛ این انتخاب برای همان دلیل ذخیره می‌ماند.</li>
+          <li>در تنظیمات «تم و رنگ» چند تم کامل (کهربایی، دریا، باغ، جنگل، مسی، نئون، کاغذ و مرکب) هست و «شخصی‌سازی کامل رنگ‌ها» همه‌چیز را با سلیقهٔ خودت عوض می‌کند.</li>
           <li>یک اتصال را انتخاب کن و «نوشتن روی خط» را بزن تا متن روی خود خط، وسط آن و در راستای خط بنشیند.</li>
           <li>نمای «یادداشت»: یادداشت با تاریخ و ساعت شمسی، عکس، ویس، دسته و برچسب؛ مثل Notes گوشی، با سنجاق و جست‌وجو.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>

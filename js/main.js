@@ -6,6 +6,9 @@ import { createCanvasView } from './canvas.js';
 import { createActionWorld } from './action.js';
 import { createIntentions } from './intentions.js';
 import { createNotes } from './notes.js';
+import {
+  buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
+} from './themes.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +32,7 @@ const readerEl = $('reader');
 const readerTagEl = $('reader-tag');
 const readerTextEl = $('reader-text');
 const readerClose = $('reader-close');
+const readerModeBtn = $('reader-mode');
 const fabEl = $('btn-add-belief');
 const intentRoot = $('intentions');
 const notesRoot = $('notes');
@@ -37,18 +41,46 @@ const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
 const reasonSheetClose = $('reason-sheet-close');
 const prefShowFullEl = $('pref-show-full');
+const themeListEl = $('theme-list');
+const tcBg = $('tc-bg');
+const tcPanel = $('tc-panel');
+const tcInk = $('tc-ink');
+const tcAccent = $('tc-accent');
+const tcReason = $('tc-reason');
+const tcSpecA = $('tc-spec-a');
+const tcSpecB = $('tc-spec-b');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
 
 const PREFS_KEY = 'belief-light:prefs';
 let showFull = false;
+let themeId = 'amber';
+let customColors = null;
 try {
   const raw = localStorage.getItem(PREFS_KEY);
-  if (raw) showFull = !!JSON.parse(raw).showFull;
+  if (raw) {
+    const p = JSON.parse(raw);
+    showFull = !!p.showFull;
+    if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
+    if (p.custom && typeof p.custom === 'object') customColors = p.custom;
+  }
 } catch (err) { /* ignore */ }
 
 function savePrefs() {
-  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ showFull })); } catch (err) { /* ignore */ }
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ showFull, theme: themeId, custom: customColors }));
+  } catch (err) { /* ignore */ }
 }
+
+let themeObj = buildTheme(themeId, customColors);
+
+function applyThemeVars(t) {
+  const root = document.documentElement;
+  root.dataset.theme = t.id;
+  for (const [k, v] of Object.entries(t.vars)) root.style.setProperty(k, v);
+  store.setSpectrum(t.canvas.spectrum);
+}
+
+applyThemeVars(themeObj);
 
 let lights = store.computeLights();
 let mode = 'beliefs';
@@ -400,6 +432,13 @@ function positionTagPicker() {
 
 // ---------- full text reader ----------
 
+function applyReaderMode(reason) {
+  const brief = !!(reason && reason.brief);
+  readerEl.classList.toggle('brief', brief);
+  readerModeBtn.textContent = brief ? 'متن کامل' : 'خلاصه';
+  readerModeBtn.setAttribute('aria-pressed', brief ? 'true' : 'false');
+}
+
 function fillReader(reasonOrId) {
   const reason = typeof reasonOrId === 'string' ? store.getReason(reasonOrId) : reasonOrId;
   if (!reason) return;
@@ -410,6 +449,7 @@ function fillReader(reasonOrId) {
     readerTagEl.dataset.tag = reason.tag;
   }
   readerTextEl.textContent = reason.text;
+  applyReaderMode(reason);
 }
 
 function openReader(reasonId) {
@@ -438,6 +478,13 @@ function closeReader(restoreToolbar = true) {
 }
 
 readerClose.addEventListener('click', () => closeReader(true));
+readerModeBtn.addEventListener('click', () => {
+  if (!readerId) return;
+  const r = store.getReason(readerId);
+  if (!r) return;
+  store.setReasonBrief(readerId, !r.brief);
+  applyReaderMode(store.getReason(readerId));
+});
 
 // ---------- composer ----------
 
@@ -824,6 +871,111 @@ store.subscribe((kind, info) => {
   cv.requestRender();
 });
 
+// ---------- themes & colours ----------
+
+let themeTileBtns = new Map();
+
+function fillCustomInputs() {
+  const cu = customColors || defaultCustomColors();
+  if (!tcBg) return;
+  tcBg.value = cu.bg || '#05060c';
+  tcPanel.value = cu.panel || '#0e101c';
+  tcInk.value = cu.ink || '#f4ecdd';
+  tcAccent.value = cu.accent || '#ffc678';
+  tcReason.value = cu.reason || '#ffcc82';
+  tcSpecA.value = cu.specA || '#ff5c3c';
+  tcSpecB.value = cu.specB || '#e8c4ff';
+}
+
+function readCustomInputs() {
+  return {
+    bg: tcBg.value || '#05060c',
+    panel: tcPanel.value || '#0e101c',
+    ink: tcInk.value || '#f4ecdd',
+    accent: tcAccent.value || '#ffc678',
+    reason: tcReason.value || '#ffcc82',
+    specA: tcSpecA.value || '#ff5c3c',
+    specB: tcSpecB.value || '#e8c4ff',
+  };
+}
+
+function refreshThemeTiles() {
+  for (const [id, btn] of themeTileBtns) {
+    btn.classList.toggle('active', id === themeId);
+    btn.setAttribute('aria-pressed', id === themeId ? 'true' : 'false');
+  }
+}
+
+function applyThemeState() {
+  themeObj = buildTheme(themeId, customColors);
+  applyThemeVars(themeObj);
+  cv.setTheme(themeObj.canvas);
+  actionWorld.setLights(lights);
+  intentions.setLights(lights);
+  const sel = cv.getSelection();
+  if (sel) showToolbar(sel);
+  refreshThemeTiles();
+  savePrefs();
+  cv.requestRender();
+}
+
+function applyThemeById(id) {
+  themeId = THEME_ORDER.includes(id) ? id : 'amber';
+  if (themeId === 'custom' && !customColors) customColors = defaultCustomColors();
+  applyThemeState();
+}
+
+function buildThemeList() {
+  if (!themeListEl) return;
+  themeListEl.textContent = '';
+  themeTileBtns = new Map();
+  for (const id of THEME_ORDER) {
+    const t = buildTheme(id, id === 'custom' ? customColors : null);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'theme-tile' + (id === themeId ? ' active' : '');
+    btn.setAttribute('aria-pressed', id === themeId ? 'true' : 'false');
+    btn.dataset.theme = id;
+
+    const sw = document.createElement('span');
+    sw.className = 'theme-swatches';
+    const c = t.c;
+    for (const col of [c.bg, c.accent, c.reason, c.link]) {
+      const d = document.createElement('span');
+      d.className = 'theme-swatch';
+      d.style.background = rgbToHex(col);
+      sw.append(d);
+    }
+    const name = document.createElement('span');
+    name.className = 'theme-name';
+    name.textContent = t.name;
+    const desc = document.createElement('span');
+    desc.className = 'theme-desc';
+    desc.textContent = t.desc;
+
+    btn.append(sw, name, desc);
+    btn.addEventListener('click', () => {
+      if (id === 'custom') {
+        if (!customColors) customColors = defaultCustomColors();
+        fillCustomInputs();
+      }
+      applyThemeById(id);
+    });
+    themeTileBtns.set(id, btn);
+    themeListEl.append(btn);
+  }
+}
+
+function onCustomColorInput() {
+  customColors = readCustomInputs();
+  themeId = 'custom';
+  applyThemeState();
+}
+
+for (const input of [tcBg, tcPanel, tcInk, tcAccent, tcReason, tcSpecA, tcSpecB]) {
+  if (input) input.addEventListener('input', onCustomColorInput);
+}
+
 // ---------- settings & sync ----------
 
 function refreshSyncUi() {
@@ -840,6 +992,8 @@ function refreshSyncUi() {
 function openSettings() {
   refreshSyncUi();
   prefShowFullEl.checked = showFull;
+  refreshThemeTiles();
+  fillCustomInputs();
   settingsEl.classList.remove('hidden');
   const panel = settingsEl.querySelector('.sheet-panel');
   if (panel) panel.scrollTop = 0;
@@ -1071,6 +1225,11 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- start ----------
 
+if (!customColors) customColors = defaultCustomColors();
+themeObj = buildTheme(themeId, customColors);
+applyThemeVars(themeObj);
+cv.setTheme(themeObj.canvas);
+buildThemeList();
 cv.setShowFull(showFull);
 cv.setLights(lights);
 actionWorld.setLights(lights);
