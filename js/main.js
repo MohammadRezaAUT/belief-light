@@ -123,6 +123,9 @@ const cv = createCanvasView({
     onToggleTask(id) {
       store.toggleTask(id);
     },
+    onToast(message) {
+      toast(message);
+    },
     onCreateBelief(worldPoint) {
       openComposer({
         type: 'new-belief',
@@ -274,7 +277,7 @@ function fitViewToBeliefs() {
   const spanY = Math.max(360, maxY - minY + 360);
   const W = window.innerWidth;
   const Hh = window.innerHeight;
-  const k = Math.min(1, Math.max(0.14, Math.min((W - 32) / spanX, (Hh - 180) / spanY)));
+  const k = Math.min(1, Math.max(0.03, Math.min((W - 32) / spanX, (Hh - 180) / spanY)));
   cv.setView({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k });
   toast('همهٔ باورها در صفحه جا شد');
 }
@@ -348,6 +351,12 @@ function showToolbar(sel) {
     addToolbarButton('متن کامل', () => openReader(sel.id));
     addToolbarButton('نشان: ' + store.tagLabel(reason.tag), () => openTagPicker(sel.id));
     addToolbarButton('ویرایش', () => openEditComposer('reason', sel.id));
+    if (Number.isFinite(reason.bend)) {
+      addToolbarButton('خم خودکار', () => {
+        store.setBend('reason', reason.id, null);
+        showToolbar(sel);
+      });
+    }
     addToolbarButton('حذف', () => {
       askDelete('این دلیل و دلیل‌های زیرش حذف شود؟', () => store.deleteReason(sel.id));
     }, 'danger');
@@ -362,12 +371,25 @@ function showToolbar(sel) {
       openWorldFor(task.beliefId);
       actionWorld.focusTask(task.id);
     });
+    if (Number.isFinite(task.bend)) {
+      addToolbarButton('خم خودکار', () => {
+        store.setBend('task', task.id, null);
+        showToolbar(sel);
+      });
+    }
     addToolbarButton('حذف', () => {
       hideToolbar();
       store.deleteTask(sel.id);
     }, 'danger');
   } else if (sel.kind === 'link') {
     addToolbarButton('نوشتن روی خط', () => openLinkTextComposer(sel.id));
+    const linkNow = store.getLink(sel.id);
+    if (linkNow && Number.isFinite(linkNow.bend)) {
+      addToolbarButton('خم خودکار', () => {
+        store.setBend('link', sel.id, null);
+        showToolbar(sel);
+      });
+    }
     addToolbarButton('حذف اتصال', () => {
       askDelete('این اتصال حذف شود؟', () => store.deleteLink(sel.id));
     }, 'danger');

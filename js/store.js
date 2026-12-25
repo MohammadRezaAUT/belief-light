@@ -32,7 +32,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'notes', 'media'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -94,7 +94,7 @@ function emptyDoc() {
   return {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
-    tables: {}, intents: {}, tableBeliefs: {}, notes: {}, media: {},
+    tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {},
   };
 }
 
@@ -275,6 +275,19 @@ export function setReasonBrief(id, brief) {
   changed('change');
 }
 
+export function setBend(kind, id, bend) {
+  const e = kind === 'link' ? doc.links[id]
+    : kind === 'reason' ? doc.reasons[id]
+      : kind === 'task' ? doc.tasks[id] : null;
+  if (!isLive(e)) return;
+  const v = (bend === null || bend === undefined || !Number.isFinite(Number(bend))) ? null : Number(bend);
+  const cur = Number.isFinite(e.bend) ? e.bend : null;
+  if (cur === v) return;
+  e.bend = v;
+  e.updatedAt = Date.now();
+  changed('move');
+}
+
 export function markMoved() {
   doc.updatedAt = Date.now();
   scheduleSave();
@@ -372,7 +385,7 @@ export function addReason(beliefId, parentId, text, x, y) {
   const now = Date.now();
   const r = {
     id: uid('r'), beliefId, parentId: parentId || null, text: text.trim(),
-    tag: '', brief: false, x, y, createdAt: now, updatedAt: now, deleted: false,
+    tag: '', brief: false, bend: null, x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.reasons[r.id] = r;
   changed('change', { pulseBeliefs: [beliefId] });
@@ -392,7 +405,7 @@ export function addLink(a, b) {
     if (ll === low && lh === high) return l;
   }
   const now = Date.now();
-  const l = { id: uid('l'), a: low, b: high, text: '', createdAt: now, updatedAt: now, deleted: false };
+  const l = { id: uid('l'), a: low, b: high, text: '', bend: null, createdAt: now, updatedAt: now, deleted: false };
   doc.links[l.id] = l;
   const pulses = new Set();
   const ba = nodeBeliefId(a), bb = nodeBeliefId(b);
@@ -519,7 +532,7 @@ export function addTask(beliefId, key, text) {
 
   const t = {
     id: uid('t'), beliefId, key: String(key || ''), text: String(text || '').trim(),
-    done: false, note: '', x, y, createdAt: now, updatedAt: now, deleted: false,
+    done: false, note: '', bend: null, x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.tasks[t.id] = t;
   changed('task', { pulseBeliefs: [beliefId] });
@@ -623,6 +636,9 @@ export function deleteTable(id) {
   for (const i of Object.values(doc.intents)) {
     if (i.tableId === id && !i.deleted) { i.deleted = true; i.updatedAt = now; }
   }
+  for (const n of Object.values(doc.nowItems)) {
+    if (n.tableId === id && !n.deleted) { n.deleted = true; n.updatedAt = now; }
+  }
   for (const tb of Object.values(doc.tableBeliefs)) {
     if (tb.tableId === id && !tb.deleted) { tb.deleted = true; tb.updatedAt = now; }
   }
@@ -660,6 +676,41 @@ export function deleteIntentByText(id, text) {
   if (clean && clean !== i.text) {
     i.text = clean;
     i.updatedAt = Date.now();
+  }
+  changed('intention');
+}
+
+export function listNowItems(tableId) {
+  return Object.values(doc.nowItems)
+    .filter((n) => isLive(n) && n.tableId === tableId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function addNowItem(tableId, text) {
+  const t = getTable(tableId);
+  if (!t) return null;
+  const now = Date.now();
+  const n = { id: uid('w'), tableId, text: String(text || '').trim(), createdAt: now, updatedAt: now, deleted: false };
+  doc.nowItems[n.id] = n;
+  changed('intention');
+  return n;
+}
+
+export function deleteNowItem(id) {
+  const n = doc.nowItems[id];
+  if (!isLive(n)) return;
+  n.deleted = true;
+  n.updatedAt = Date.now();
+  changed('intention');
+}
+
+export function setNowItemText(id, text) {
+  const n = doc.nowItems[id];
+  if (!isLive(n)) return;
+  const clean = String(text || '').trim();
+  if (clean && clean !== n.text) {
+    n.text = clean;
+    n.updatedAt = Date.now();
   }
   changed('intention');
 }

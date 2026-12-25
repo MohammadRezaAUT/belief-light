@@ -6,7 +6,7 @@ import { buildTheme } from './themes.js';
 const BELIEF_R = 30;
 const TASK_R = 7;
 const BELIEF_MIN_EFF = 0.56;
-const MIN_K = 0.12;
+const MIN_K = 0.0005;
 const MAX_K = 4.5;
 
 const TAG_COLOR = {
@@ -78,6 +78,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   let drag = null;
   let pan = null;
   let pinch = null;
+  let bendDrag = null;
 
   // ---------- camera ----------
 
@@ -200,7 +201,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   // ---------- curves ----------
 
-  function branchCurve(parent, pr, child, cr) {
+  function branchCurve(parent, pr, child, cr, bendOverride) {
     const dx = child.x - parent.x, dy = child.y - parent.y;
     const dist = Math.hypot(dx, dy) || 1;
     const tA = Math.min(pr, dist * 0.42);
@@ -210,7 +211,9 @@ export function createCanvasView({ canvas, store, hooks }) {
     const ndx = bx - ax, ndy = by - ay;
     const span = Math.hypot(ndx, ndy) || 1;
     const sign = hashStr(child.id) > 0.5 ? 1 : -1;
-    const bend = Math.min(60, span * 0.16) * sign;
+    const bend = Number.isFinite(bendOverride)
+      ? clamp(bendOverride, -350, 350)
+      : Math.min(60, span * 0.16) * sign;
     return {
       ax, ay,
       cx: (ax + bx) / 2 - (ndy / span) * bend,
@@ -219,7 +222,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     };
   }
 
-  function curveBetween(ea, eb, ra, rb) {
+  function curveBetween(ea, eb, ra, rb, bendOverride) {
     const dx0 = eb.x - ea.x, dy0 = eb.y - ea.y;
     const dist0 = Math.hypot(dx0, dy0) || 1;
     const tA = Math.min(ra, dist0 * 0.45);
@@ -229,7 +232,9 @@ export function createCanvasView({ canvas, store, hooks }) {
     const dx = bx - ax, dy = by - ay;
     const span = Math.hypot(dx, dy) || 1;
     const sign = hashStr(ea.id + '|' + eb.id) > 0.5 ? 1 : -1;
-    const bend = Math.min(150, span * 0.24) * sign;
+    const bend = Number.isFinite(bendOverride)
+      ? clamp(bendOverride, -900, 900)
+      : Math.min(150, span * 0.24) * sign;
     return {
       ax, ay,
       cx: (ax + bx) / 2 - (dy / span) * bend,
@@ -243,8 +248,88 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (!ends) return null;
     const ra = nodeRadiusByKind(ends.ka, ends.ea);
     const rb = nodeRadiusByKind(ends.kb, ends.eb);
-    const c = curveBetween(ends.ea, ends.eb, ra, rb);
+    const c = curveBetween(ends.ea, ends.eb, ra, rb, l.bend);
     return { c, ea: ends.ea, eb: ends.eb, ka: ends.ka, kb: ends.kb };
+  }
+
+  function lineGeometry() {
+    if (!selected) return null;
+    if (selected.kind === 'link') {
+      const l = store.getLink(selected.id);
+      if (!l) return null;
+      const g = linkCurveFor(l);
+      if (!g) return null;
+      return { kind: 'link', id: l.id, c: g.c, entity: l };
+    }
+    if (selected.kind === 'reason' && mode === 'beliefs') {
+      const r = store.getReason(selected.id);
+      if (!r) return null;
+      const info = lights.get(r.beliefId);
+      if (!info) return null;
+      const parent = r.parentId ? store.getReason(r.parentId) : store.getBelief(r.beliefId);
+      if (!parent) return null;
+      const pr = r.parentId ? reasonLook(info, parent).rr : beliefLayout(info, parent).R;
+      const c = branchCurve(parent, pr, r, reasonLook(info, r).rr, r.bend);
+      return { kind: 'reason', id: r.id, c, entity: r };
+    }
+    if (selected.kind === 'task' && mode === 'action') {
+      const t = store.getTask(selected.id);
+      if (!t) return null;
+      const b = store.getBelief(t.beliefId);
+      const info = lights.get(t.beliefId);
+      if (!b || !info) return null;
+      const layout = beliefLayout(info, b);
+      const c = branchCurve(b, layout.R, t, taskRadiusFor(info, t), t.bend);
+      return { kind: 'task', id: t.id, c, entity: t };
+    }
+    return null;
+  }
+
+  function lineMidScreen(c) {
+    const wx = quadPoint(c.ax, c.cx, c.bx, 0.5);
+    const wy = quadPoint(c.ay, c.cy, c.by, 0.5);
+    return worldToScreen(wx, wy);
+  }
+
+  function findLineHandle(sx, sy) {
+    const g = lineGeometry();
+    if (!g) return null;
+    const p = lineMidScreen(g.c);
+    if (Math.hypot(p.x - sx, p.y - sy) <= 20) return g;
+    return null;
+  }
+
+  function startBendDrag(g) {
+    const c = g.c;
+    const dx = c.bx - c.ax, dy = c.by - c.ay;
+    const span = Math.hypot(dx, dy) || 1;
+    bendDrag = {
+      entity: g.entity,
+      kind: g.kind,
+      id: g.id,
+      mid: { x: (c.ax + c.bx) / 2, y: (c.ay + c.by) / 2 },
+      perp: { x: -dy / span, y: dx / span },
+      limit: g.kind === 'link' ? 900 : 350,
+    };
+    canvas.style.cursor = 'grabbing';
+  }
+
+  function updateBendDrag(sx, sy) {
+    if (!bendDrag) return;
+    const w = screenToWorld(sx, sy);
+    const d = (w.x - bendDrag.mid.x) * bendDrag.perp.x + (w.y - bendDrag.mid.y) * bendDrag.perp.y;
+    bendDrag.entity.bend = clamp(2 * d, -bendDrag.limit, bendDrag.limit);
+    store.markMoved();
+    requestRender();
+  }
+
+  function finishBendDrag() {
+    if (!bendDrag) return;
+    const e = bendDrag.entity;
+    bendDrag = null;
+    canvas.style.cursor = '';
+    store.finishMove([e]);
+    requestRender();
   }
 
   // ---------- colour transitions ----------
@@ -792,7 +877,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       } else {
         pr = beliefLayout(info, parent).R;
       }
-      const c = branchCurve(parent, pr, r, look.rr);
+      const c = branchCurve(parent, pr, r, look.rr, r.bend);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
@@ -828,7 +913,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (!info || !look) continue;
       const layout = beliefLayout(info, b);
       const m = taskMetrics(info, t, look, T, t.done);
-      const c = branchCurve(b, layout.R, t, m.r);
+      const c = branchCurve(b, layout.R, t, m.r, t.bend);
       const minx = Math.min(c.ax, c.cx, c.bx), maxx = Math.max(c.ax, c.cx, c.bx);
       const miny = Math.min(c.ay, c.cy, c.by), maxy = Math.max(c.ay, c.cy, c.by);
       if (maxx < B.px0 || minx > B.px1 || maxy < B.py0 || miny > B.py1) continue;
@@ -1137,6 +1222,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     for (const l of Object.values(doc.links)) {
       if (l.deleted || !l.text) continue;
+      if (selected && selected.kind === 'link' && selected.id === l.id) continue;
       drawLinkLabel(l, T);
     }
 
@@ -1223,6 +1309,24 @@ export function createCanvasView({ canvas, store, hooks }) {
           });
         }
       }
+    }
+
+    // the bend handle of the selected line
+    const lg = lineGeometry();
+    if (lg) {
+      const p = lineMidScreen(lg.c);
+      const bent = Number.isFinite(lg.entity.bend);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(ct.accent, 0.95);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = rgba(ct.pillBg, 0.95);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, bent ? 3.2 : 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(ct.pillBg, 0.95);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -1473,6 +1577,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     if (pointers.size === 2) {
       if (drag) finishDrag();
+      if (bendDrag) finishBendDrag();
       drag = null; pan = null; pendingDown = null;
       startPinch();
       return;
@@ -1482,10 +1587,11 @@ export function createCanvasView({ canvas, store, hooks }) {
       return;
     }
 
-    const hit = hitTest(e.clientX, e.clientY);
+    const handle = linkSource ? null : findLineHandle(e.clientX, e.clientY);
+    const hit = handle ? null : hitTest(e.clientX, e.clientY);
     pendingDown = {
       id: e.pointerId, sx: e.clientX, sy: e.clientY,
-      t: performance.now(), hit, moved: false,
+      t: performance.now(), hit, handle, moved: false,
     };
     pan = null; drag = null; pinch = null;
 
@@ -1519,7 +1625,9 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     if (!pendingDown.moved && Math.hypot(dx, dy) > 5) {
       pendingDown.moved = true;
-      if (pendingDown.hit &&
+      if (pendingDown.handle) {
+        startBendDrag(pendingDown.handle);
+      } else if (pendingDown.hit &&
           (pendingDown.hit.kind === 'belief' || pendingDown.hit.kind === 'reason' || pendingDown.hit.kind === 'task')) {
         select(pendingDown.hit);
         startDrag(pendingDown.hit);
@@ -1528,7 +1636,9 @@ export function createCanvasView({ canvas, store, hooks }) {
       }
     }
 
-    if (drag) {
+    if (bendDrag) {
+      updateBendDrag(sx, sy);
+    } else if (drag) {
       const world = screenToWorld(sx, sy);
       for (const it of drag.items) {
         it.entity.x = world.x + it.ox;
@@ -1544,17 +1654,38 @@ export function createCanvasView({ canvas, store, hooks }) {
     }
   }
 
+  function tapPending(pd) {
+    if (pd.handle) {
+      const e = pd.handle.entity;
+      if (Number.isFinite(e.bend)) {
+        store.setBend(pd.handle.kind, pd.handle.id, null);
+        if (hooks.onToast) hooks.onToast('خم خط خودکار شد');
+      } else if (hooks.onToast) {
+        hooks.onToast('این خط خودکار خم است؛ دسته‌اش را بکش تا خمش را عوض کنی');
+      }
+      requestRender();
+      return;
+    }
+    handleTap(pd);
+  }
+
   function onPointerUp(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
 
     if (pointers.size > 0) {
       if (drag) finishDrag();
+      if (bendDrag) finishBendDrag();
       drag = null; pan = null; pinch = null; pendingDown = null;
       return;
     }
 
     pinch = null;
+    if (bendDrag) {
+      finishBendDrag();
+      pendingDown = null;
+      return;
+    }
     if (drag) {
       finishDrag();
       pendingDown = null;
@@ -1564,11 +1695,11 @@ export function createCanvasView({ canvas, store, hooks }) {
       const wasTap = pendingDown && !pendingDown.moved;
       pan = null;
       canvas.style.cursor = '';
-      if (wasTap) handleTap(pendingDown);
+      if (wasTap) tapPending(pendingDown);
       pendingDown = null;
       return;
     }
-    if (pendingDown && !pendingDown.moved) handleTap(pendingDown);
+    if (pendingDown && !pendingDown.moved) tapPending(pendingDown);
     pendingDown = null;
   }
 
@@ -1576,6 +1707,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
     if (drag) finishDrag();
+    if (bendDrag) finishBendDrag();
     drag = null; pan = null; pinch = null; pendingDown = null;
     canvas.style.cursor = '';
   }

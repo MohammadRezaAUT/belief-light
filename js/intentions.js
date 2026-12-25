@@ -4,6 +4,7 @@
 import {
   listTables, addTable, findTableByLetter, deleteTable, getTable,
   listIntents, addIntent, deleteIntent, deleteIntentByText,
+  listNowItems, addNowItem, deleteNowItem, setNowItemText,
   listTableBeliefs, addTableBelief, deleteTableBelief,
   listBeliefs, getBelief, rankColor, rankLabel, faNum,
 } from './store.js';
@@ -156,6 +157,42 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     return li;
   }
 
+  function nowRow(item) {
+    const li = document.createElement('li');
+    li.className = 'intent-row now-row';
+    li.dataset.id = item.id;
+
+    const dot = document.createElement('span');
+    dot.className = 'intent-dot now-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const text = document.createElement('div');
+    text.className = 'intent-text';
+    text.contentEditable = 'true';
+    text.spellcheck = false;
+    text.setAttribute('role', 'textbox');
+    text.setAttribute('aria-multiline', 'true');
+    text.setAttribute('data-placeholder', 'همین حالا…');
+    text.textContent = item.text || '';
+    text.addEventListener('input', () => {
+      setNowItemText(item.id, text.innerText.replace(/\n$/, ''));
+    });
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'row-del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', 'حذف این مورد');
+    del.addEventListener('click', () => {
+      deleteNowItem(item.id);
+      li.remove();
+      updateCounts();
+    });
+
+    li.append(dot, text, del);
+    return li;
+  }
+
   function feelingRow(tb) {
     const belief = getBelief(tb.beliefId);
     const li = document.createElement('li');
@@ -221,8 +258,10 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     if (!boardId || !boardRefs) return;
     const intents = listIntents(boardId);
     const feels = listTableBeliefs(boardId);
+    const nows = listNowItems(boardId);
     if (boardRefs.intCount) boardRefs.intCount.textContent = intents.length ? faNum(intents.length) : '';
     if (boardRefs.feelCount) boardRefs.feelCount.textContent = feels.length ? faNum(feels.length) : '';
+    if (boardRefs.nowCount) boardRefs.nowCount.textContent = nows.length ? faNum(nows.length) : '';
   }
 
   function renderBoard() {
@@ -318,11 +357,48 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     feelAdd.addEventListener('click', () => openPicker(table.id));
     feelCol.append(feelHead, feelHint, feelEmpty, feelList, feelAdd);
 
-    grid.append(intCol, feelCol);
+    // the "in your skin right now" list
+    const nowCol = document.createElement('section');
+    nowCol.className = 'board-col col-now';
+    const nowHead = document.createElement('h2');
+    nowHead.className = 'col-title';
+    nowHead.textContent = 'همین حالا، در پوستت';
+    const nowCount = document.createElement('span');
+    nowCount.className = 'col-count';
+    nowHead.append(nowCount);
+    const nowHint = document.createElement('p');
+    nowHint.className = 'col-hint col-question';
+    nowHint.textContent = 'همین الان داری توی پوستت حسش می‌کنی؟ داریش، چه می‌کنی؟';
+    const nowList = document.createElement('ul');
+    nowList.className = 'board-list';
+    const nowForm = document.createElement('form');
+    nowForm.className = 'board-add';
+    const nowInput = document.createElement('input');
+    nowInput.type = 'text';
+    nowInput.className = 'board-input';
+    nowInput.placeholder = 'همین حالا… (اینتر)';
+    nowInput.autocomplete = 'off';
+    nowInput.spellcheck = false;
+    nowInput.setAttribute('aria-label', 'مورد تازه برای همین حالا');
+    nowForm.append(nowInput);
+    nowForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = nowInput.value.trim();
+      if (!text) { nowInput.focus(); return; }
+      const it = addNowItem(table.id, text);
+      if (it) nowList.append(nowRow(it));
+      nowInput.value = '';
+      updateCounts();
+      nowInput.focus({ preventScroll: true });
+    });
+    nowCol.append(nowHead, nowHint, nowList, nowForm);
+
+    grid.append(intCol, feelCol, nowCol);
     boardEl.append(head, grid);
 
-    boardRefs = { intList, intInput, feelList, feelEmpty, intCount, feelCount };
+    boardRefs = { intList, intInput, feelList, feelEmpty, intCount, feelCount, nowList, nowInput, nowCount };
     for (const it of listIntents(table.id)) intList.append(intentRow(it));
+    for (const it of listNowItems(table.id)) nowList.append(nowRow(it));
     renderFeelings();
     updateCounts();
     boardEl.classList.remove('hidden');

@@ -2115,3 +2115,25 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
 .tc-field input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .tc-field input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 9px; }
 .theme-custom .hint { grid-column: 1 / -1; margin: 0; }
+
+/* ---------- the third column of an intention table ---------- */
+
+.col-now {
+  border-color: rgba(var(--th-link2), 0.26);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 24px rgba(var(--th-link2), 0.06);
+}
+.col-now .col-title { color: rgb(var(--th-link2)); }
+.col-now .col-count { color: rgb(var(--th-link2)); }
+.col-now .col-hint { color: rgba(var(--th-ink), 0.62); }
+.col-question { font-weight: 600; line-height: 1.95; color: rgba(var(--th-ink), 0.8); }
+.now-row { border-color: rgba(var(--th-link2), 0.2); }
+.now-dot {
+  background: radial-gradient(circle, rgb(var(--th-task2)), rgb(var(--th-task)));
+  box-shadow: 0 0 8px rgba(var(--th-task), 0.6);
+}
+@media (min-width: 780px) {
+  .board-grid { grid-template-columns: 1fr 1fr 1fr; }
+}
+@media (max-width: 779px) {
+  .board-col.col-now { grid-column: 1 / -1; }
+}
