@@ -91,6 +91,7 @@ export function createCanvasView({ canvas, store, hooks }) {
   let lastStepTs = 0;
   let hoverCursor = '';
   let lastHoverT = 0;
+  let flash = null;
 
   // ---------- camera ----------
 
@@ -1516,6 +1517,52 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.restore();
   }
 
+  function drawSearchFlash() {
+    if (!flash) return;
+    const now = performance.now();
+    const t = (now - flash.t0) / 1600;
+    if (t >= 1) { flash = null; return; }
+    if (!isKindInMode(flash.kind)) { flash = null; return; }
+    const e = store.getEntity(flash.kind, flash.id);
+    if (!e) { flash = null; return; }
+    let pos, rad;
+    if (flash.kind === 'belief') {
+      const info = lights.get(e.id);
+      const layout = beliefLayout(info, e);
+      pos = worldToScreen(e.x, e.y);
+      rad = layout.R * beliefEff();
+    } else if (flash.kind === 'reason') {
+      const info = lights.get(e.beliefId);
+      pos = worldToScreen(e.x, e.y);
+      rad = Math.max(10, (info ? reasonLook(info, e).rr : 12) * view.k);
+    } else if (flash.kind === 'task') {
+      const info = lights.get(e.beliefId);
+      pos = worldToScreen(e.x, e.y);
+      rad = Math.max(10, taskRadiusFor(info, e) * view.k);
+    } else {
+      flash = null;
+      return;
+    }
+    const T = ct;
+    const alpha = (1 - t) * (1 - t);
+    const grow = easeOutCubic(Math.min(1, t * 1.2));
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let i = 0; i < 2; i++) {
+      const r = rad + 10 + (18 + i * 12) * grow;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = i === 0 ? 2.6 : 1.6;
+      ctx.strokeStyle = rgba(T.accent, (i === 0 ? 0.85 : 0.5) * alpha);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, rad + 12, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(T.accent, 0.12 * alpha);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // ---------- render loop ----------
 
   function scheduleFrame() {
@@ -1530,7 +1577,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (destroyed) return;
     stepCamera(ts);
     renderNow(ts);
-    if (cameraBusy() || pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
+    if (cameraBusy() || flashActive() || pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
     if (hooks.onFrame) hooks.onFrame();
   }
 
@@ -1584,6 +1631,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     drawLinks(doc, looks, B);
     drawNodes(doc, looks, ts, B);
     drawLabels(doc, looks, ts);
+    drawSearchFlash();
   }
 
   // ---------- selection & public actions ----------
@@ -1745,6 +1793,24 @@ export function createCanvasView({ canvas, store, hooks }) {
     }
     flyTo({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k }, 280);
     return true;
+  }
+
+  function focusNode(kind, id) {
+    if (!isKindInMode(kind)) return false;
+    const e = store.getEntity(kind, id);
+    if (!e || !cssW) return false;
+    const minK = kind === 'belief' ? 1.05 : 1.5;
+    const maxK = kind === 'belief' ? 2.2 : 2.8;
+    const k = clamp(Math.max(view.k, minK), minK, maxK);
+    select({ kind, id });
+    flash = { kind, id, t0: performance.now() };
+    flyTo({ x: e.x, y: e.y, k }, 320);
+    scheduleFrame();
+    return true;
+  }
+
+  function flashActive() {
+    return !!(flash && performance.now() - flash.t0 < 1600);
   }
 
   // ---------- gestures ----------
@@ -2183,6 +2249,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     zoomStep(factor) { zoomStepBy(factor); },
     zoomTo,
     zoomToSelection,
+    focusNode,
     getSelection: () => selected,
     clearSelection,
     selectById,
