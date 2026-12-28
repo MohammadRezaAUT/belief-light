@@ -41,6 +41,11 @@ const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
 const reasonSheetClose = $('reason-sheet-close');
 const prefShowFullEl = $('pref-show-full');
+const prefSmoothEl = $('pref-smooth');
+const curveRowEl = $('pref-curve-row');
+const zoomHudEl = $('zoom-hud');
+const zoomLevelEl = $('zoom-level');
+const zoomSelBtn = $('zoom-selection');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -52,7 +57,10 @@ const tcSpecB = $('tc-spec-b');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
 
 const PREFS_KEY = 'belief-light:prefs';
+const CURVE_SCALES = [0.5, 1, 1.8, 2.6];
 let showFull = false;
+let smooth = true;
+let curveScale = 1;
 let themeId = 'amber';
 let customColors = null;
 try {
@@ -60,6 +68,8 @@ try {
   if (raw) {
     const p = JSON.parse(raw);
     showFull = !!p.showFull;
+    smooth = p.smooth !== false;
+    if (CURVE_SCALES.includes(Number(p.curve))) curveScale = Number(p.curve);
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
   }
@@ -67,7 +77,9 @@ try {
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ showFull, theme: themeId, custom: customColors }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      showFull, smooth, curve: curveScale, theme: themeId, custom: customColors,
+    }));
   } catch (err) { /* ignore */ }
 }
 
@@ -90,6 +102,7 @@ let toastTimer = 0;
 let readerId = null;
 let tagPickerId = null;
 let sheetBeliefId = null;
+let cvReady = false;
 
 const actionWorld = createActionWorld();
 
@@ -147,9 +160,12 @@ const cv = createCanvasView({
     },
     onFrame() {
       positionFloating();
+      updateZoomReadout();
     },
   },
 });
+
+cvReady = true;
 
 // ---------- toast & confirm ----------
 
@@ -204,6 +220,8 @@ function setMode(next) {
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   mode = next;
+
+  syncZoomHudVisibility();
 
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === mode;
@@ -263,6 +281,27 @@ for (const b of viewSwitchBtns) {
 const viewFitBtn = $('view-fit');
 const viewResetBtn = $('view-reset');
 
+function syncZoomHudVisibility() {
+  if (!zoomHudEl) return;
+  zoomHudEl.classList.toggle('hidden', !(mode === 'beliefs' || mode === 'action'));
+}
+
+let lastZoomShown = -1;
+function updateZoomReadout() {
+  if (!cvReady) return;
+  if (!zoomHudEl || zoomHudEl.classList.contains('hidden')) return;
+  const k = cv.getView().k;
+  const pct = Math.round(k * 100);
+  if (pct !== lastZoomShown) {
+    lastZoomShown = pct;
+    if (zoomLevelEl) zoomLevelEl.textContent = pct < 1 ? 'زیر ۱٪' : store.faNum(pct) + '٪';
+  }
+  if (zoomSelBtn) {
+    const show = !!cv.getSelection();
+    zoomSelBtn.classList.toggle('hidden', !show);
+  }
+}
+
 function fitViewToBeliefs() {
   const beliefs = store.listBeliefs();
   if (!beliefs.length) { toast('هنوز باوری نساخته‌ای'); return; }
@@ -278,16 +317,34 @@ function fitViewToBeliefs() {
   const W = window.innerWidth;
   const Hh = window.innerHeight;
   const k = Math.min(1, Math.max(0.03, Math.min((W - 32) / spanX, (Hh - 180) / spanY)));
-  cv.setView({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k });
+  cv.flyTo({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k });
   toast('همهٔ باورها در صفحه جا شد');
 }
 
 if (viewFitBtn) viewFitBtn.addEventListener('click', fitViewToBeliefs);
 if (viewResetBtn) {
   viewResetBtn.addEventListener('click', () => {
-    const v = store.getView();
-    cv.setView({ x: v.x, y: v.y, k: 1 });
+    cv.zoomTo(1);
     toast('زوم ۱۰۰٪ شد');
+  });
+}
+
+const zoomInBtn = $('zoom-in');
+const zoomOutBtn = $('zoom-out');
+const zoomFitBtn = $('zoom-fit');
+if (zoomInBtn) zoomInBtn.addEventListener('click', (e) => { e.currentTarget.blur(); cv.zoomStep(1.3); });
+if (zoomOutBtn) zoomOutBtn.addEventListener('click', (e) => { e.currentTarget.blur(); cv.zoomStep(1 / 1.3); });
+if (zoomFitBtn) zoomFitBtn.addEventListener('click', (e) => { e.currentTarget.blur(); fitViewToBeliefs(); });
+if (zoomLevelEl) {
+  zoomLevelEl.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    cv.zoomTo(1);
+  });
+}
+if (zoomSelBtn) {
+  zoomSelBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (!cv.zoomToSelection()) toast('چیزی انتخاب نشده');
   });
 }
 
@@ -1014,6 +1071,8 @@ function refreshSyncUi() {
 function openSettings() {
   refreshSyncUi();
   prefShowFullEl.checked = showFull;
+  if (prefSmoothEl) prefSmoothEl.checked = smooth;
+  refreshCurveBtns();
   refreshThemeTiles();
   fillCustomInputs();
   settingsEl.classList.remove('hidden');
@@ -1087,6 +1146,37 @@ prefShowFullEl.addEventListener('change', () => {
   cv.setShowFull(showFull);
   toast(showFull ? 'نمایش کامل روشن شد' : 'نمایش کامل خاموش شد');
 });
+
+if (prefSmoothEl) {
+  prefSmoothEl.checked = smooth;
+  prefSmoothEl.addEventListener('change', () => {
+    smooth = prefSmoothEl.checked;
+    savePrefs();
+    cv.setSmooth(smooth);
+    toast(smooth ? 'حرکت نرم روشن شد' : 'حرکت نرم خاموش شد');
+  });
+}
+
+const curveBtns = curveRowEl ? [...curveRowEl.querySelectorAll('[data-curve]')] : [];
+function refreshCurveBtns() {
+  for (const b of curveBtns) {
+    const on = Number(b.dataset.curve) === curveScale;
+    b.classList.toggle('active-soft', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+for (const b of curveBtns) {
+  b.addEventListener('click', () => {
+    const v = Number(b.dataset.curve);
+    if (!CURVE_SCALES.includes(v)) return;
+    curveScale = v;
+    savePrefs();
+    cv.setCurveScale(curveScale);
+    refreshCurveBtns();
+    toast('انحنای طبیعی خطوط: ' + b.textContent.trim());
+  });
+}
+refreshCurveBtns();
 
 $('btn-settings').addEventListener('click', openSettings);
 $('sync-dot').addEventListener('click', openSettings);
@@ -1201,7 +1291,54 @@ composerInput.addEventListener('keydown', (e) => {
   }
 });
 
+let spaceHeld = false;
+
+function isTypingTarget(t) {
+  if (!t) return false;
+  return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
+}
+
 window.addEventListener('keydown', (e) => {
+  const typing = isTypingTarget(e.target);
+  const canvasShortcuts = (mode === 'beliefs' || mode === 'action') &&
+    !typing &&
+    settingsEl.classList.contains('hidden') &&
+    confirmEl.classList.contains('hidden') &&
+    !actionWorld.isOpen() &&
+    !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (canvasShortcuts) {
+    const code = e.code || '';
+    if (e.key === ' ' || code === 'Space') {
+      e.preventDefault();
+      if (!spaceHeld) { spaceHeld = true; cv.setSpacePan(true); }
+      return;
+    }
+    if (code === 'Equal' || code === 'NumpadAdd' || e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      cv.zoomStep(1.25);
+      return;
+    }
+    if (code === 'Minus' || code === 'NumpadSubtract' || e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      cv.zoomStep(1 / 1.25);
+      return;
+    }
+    if (!e.shiftKey && (code === 'Digit0' || code === 'Numpad0' || e.key === '0')) {
+      e.preventDefault();
+      cv.zoomTo(1);
+      return;
+    }
+    if (e.shiftKey && (code === 'Digit1' || e.key === '!')) {
+      e.preventDefault();
+      fitViewToBeliefs();
+      return;
+    }
+    if (e.shiftKey && (code === 'Digit2' || e.key === '@')) {
+      e.preventDefault();
+      if (!cv.zoomToSelection()) toast('چیزی انتخاب نشده');
+      return;
+    }
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -1236,6 +1373,22 @@ window.addEventListener('keydown', (e) => {
   cv.clearSelection();
 });
 
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' || e.key === ' ') {
+    if (spaceHeld) {
+      spaceHeld = false;
+      cv.setSpacePan(false);
+    }
+  }
+});
+
+window.addEventListener('blur', () => {
+  if (spaceHeld) {
+    spaceHeld = false;
+    cv.setSpacePan(false);
+  }
+});
+
 window.addEventListener('resize', () => { positionFloating(); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', () => { positionFloating(); });
@@ -1253,6 +1406,9 @@ applyThemeVars(themeObj);
 cv.setTheme(themeObj.canvas);
 buildThemeList();
 cv.setShowFull(showFull);
+cv.setSmooth(smooth);
+cv.setCurveScale(curveScale);
+syncZoomHudVisibility();
 cv.setLights(lights);
 actionWorld.setLights(lights);
 intentions.setLights(lights);

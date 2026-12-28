@@ -7,7 +7,7 @@ const BELIEF_R = 30;
 const TASK_R = 7;
 const BELIEF_MIN_EFF = 0.56;
 const MIN_K = 0.0005;
-const MAX_K = 4.5;
+const MAX_K = 8;
 
 const TAG_COLOR = {
   agahi: [204, 168, 255],
@@ -80,7 +80,152 @@ export function createCanvasView({ canvas, store, hooks }) {
   let pinch = null;
   let bendDrag = null;
 
+  // pro camera: smooth tweens, wheel easing, touch inertia and curve settings
+  let curveScale = 1;
+  let smooth = true;
+  let camTween = null;
+  let wheelGoal = null;
+  let inertia = null;
+  let lastPinch = null;
+  let spacePan = false;
+  let lastStepTs = 0;
+  let hoverCursor = '';
+  let lastHoverT = 0;
+
   // ---------- camera ----------
+
+  function reduceMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+  function cancelCameraMotion() {
+    camTween = null;
+    wheelGoal = null;
+    inertia = null;
+  }
+
+  function cameraBusy() {
+    return !!(camTween || wheelGoal || inertia);
+  }
+
+  function applyView(v) {
+    view.x = v.x;
+    view.y = v.y;
+    view.k = clamp(v.k, MIN_K, MAX_K);
+    store.setView(view);
+    requestRender();
+  }
+
+  function zoomViewAt(base, sx, sy, factor) {
+    const k = clamp(base.k * factor, MIN_K, MAX_K);
+    if (k === base.k) return { x: base.x, y: base.y, k };
+    const wx = base.x + (sx - cssW / 2) / base.k;
+    const wy = base.y + (sy - cssH / 2) / base.k;
+    return {
+      x: wx - (sx - cssW / 2) / k,
+      y: wy - (sy - cssH / 2) / k,
+      k,
+    };
+  }
+
+  function viewFromWheelGoal() {
+    const g = wheelGoal;
+    if (!g) return { x: view.x, y: view.y, k: view.k };
+    return {
+      k: g.k,
+      x: g.wx - (g.sx - cssW / 2) / g.k,
+      y: g.wy - (g.sy - cssH / 2) / g.k,
+    };
+  }
+
+  function flyTo(target, dur = 240) {
+    const k = clamp(target.k, MIN_K, MAX_K);
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(k)) return;
+    wheelGoal = null;
+    inertia = null;
+    const to = { x: target.x, y: target.y, k };
+    if (!smooth || reduceMotion() || !cssW) {
+      camTween = null;
+      applyView(to);
+      return;
+    }
+    camTween = {
+      from: { x: view.x, y: view.y, k: view.k },
+      to,
+      t0: performance.now(),
+      dur: Math.max(1, dur),
+    };
+    scheduleFrame();
+  }
+
+  function zoomStepBy(factor, sx, sy) {
+    if (!cssW) return;
+    const cx = sx === undefined ? cssW / 2 : sx;
+    const cy = sy === undefined ? cssH / 2 : sy;
+    const base = camTween ? camTween.to : (wheelGoal ? viewFromWheelGoal() : view);
+    const target = zoomViewAt(base, cx, cy, factor);
+    flyTo(target, 190);
+  }
+
+  function zoomTo(k) {
+    flyTo({ x: view.x, y: view.y, k: clamp(k, MIN_K, MAX_K) }, 240);
+  }
+
+  function stepCamera(ts) {
+    if (!cssW) return;
+    let dt = ts - lastStepTs;
+    if (!(dt > 0) || dt > 100) dt = 16;
+    dt = Math.min(dt, 64);
+    lastStepTs = ts;
+    if (camTween) {
+      const t = camTween.dur > 0 ? clamp((ts - camTween.t0) / camTween.dur, 0, 1) : 1;
+      const e = easeOutCubic(t);
+      const a = camTween.from, b = camTween.to;
+      view.k = Math.exp(mix(Math.log(a.k), Math.log(b.k), e));
+      view.x = mix(a.x, b.x, e);
+      view.y = mix(a.y, b.y, e);
+      if (t >= 1) {
+        view.x = b.x; view.y = b.y; view.k = b.k;
+        camTween = null;
+      }
+      store.setView(view);
+      return;
+    }
+    if (wheelGoal) {
+      const g = wheelGoal;
+      const a = 1 - Math.exp(-dt / 38);
+      const nk = Math.exp(mix(Math.log(view.k), Math.log(g.k), a));
+      view.k = nk;
+      view.x = g.wx - (g.sx - cssW / 2) / nk;
+      view.y = g.wy - (g.sy - cssH / 2) / nk;
+      if (Math.abs(Math.log(g.k / nk)) < 0.0015) {
+        const target = viewFromWheelGoal();
+        view.x = target.x; view.y = target.y; view.k = target.k;
+        wheelGoal = null;
+      }
+      store.setView(view);
+      return;
+    }
+    if (inertia) {
+      const it = inertia;
+      it.vlog *= Math.exp(-dt / 190);
+      const nk = clamp(view.k * Math.exp((it.vlog * dt) / 1000), MIN_K, MAX_K);
+      view.k = nk;
+      view.x = it.wx - (it.sx - cssW / 2) / nk;
+      view.y = it.wy - (it.sy - cssH / 2) / nk;
+      it.age += dt;
+      if (Math.abs(it.vlog) < 0.2 || it.age > 820 || nk === MIN_K || nk === MAX_K) inertia = null;
+      store.setView(view);
+    }
+  }
+
+  function zoomImmediateAt(sx, sy, factor) {
+    const target = zoomViewAt(view, sx, sy, factor);
+    if (target.k === view.k) return;
+    applyView(target);
+  }
 
   function worldToScreen(wx, wy) {
     return { x: (wx - view.x) * view.k + cssW / 2, y: (wy - view.y) * view.k + cssH / 2 };
@@ -211,9 +356,10 @@ export function createCanvasView({ canvas, store, hooks }) {
     const ndx = bx - ax, ndy = by - ay;
     const span = Math.hypot(ndx, ndy) || 1;
     const sign = hashStr(child.id) > 0.5 ? 1 : -1;
+    const manualLimit = Math.max(500, span * 2.2);
     const bend = Number.isFinite(bendOverride)
-      ? clamp(bendOverride, -350, 350)
-      : Math.min(60, span * 0.16) * sign;
+      ? clamp(bendOverride, -manualLimit, manualLimit)
+      : Math.min(60, span * 0.16) * sign * curveScale;
     return {
       ax, ay,
       cx: (ax + bx) / 2 - (ndy / span) * bend,
@@ -232,9 +378,10 @@ export function createCanvasView({ canvas, store, hooks }) {
     const dx = bx - ax, dy = by - ay;
     const span = Math.hypot(dx, dy) || 1;
     const sign = hashStr(ea.id + '|' + eb.id) > 0.5 ? 1 : -1;
+    const manualLimit = Math.max(1200, span * 2.6);
     const bend = Number.isFinite(bendOverride)
-      ? clamp(bendOverride, -900, 900)
-      : Math.min(150, span * 0.24) * sign;
+      ? clamp(bendOverride, -manualLimit, manualLimit)
+      : Math.min(150, span * 0.24) * sign * curveScale;
     return {
       ax, ay,
       cx: (ax + bx) / 2 - (dy / span) * bend,
@@ -309,9 +456,9 @@ export function createCanvasView({ canvas, store, hooks }) {
       id: g.id,
       mid: { x: (c.ax + c.bx) / 2, y: (c.ay + c.by) / 2 },
       perp: { x: -dy / span, y: dx / span },
-      limit: g.kind === 'link' ? 900 : 350,
+      limit: g.kind === 'link' ? Math.max(1200, span * 2.6) : Math.max(500, span * 2.2),
     };
-    canvas.style.cursor = 'grabbing';
+    refreshCursor();
   }
 
   function updateBendDrag(sx, sy) {
@@ -327,9 +474,38 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (!bendDrag) return;
     const e = bendDrag.entity;
     bendDrag = null;
-    canvas.style.cursor = '';
+    hoverCursor = '';
+    refreshCursor();
     store.finishMove([e]);
     requestRender();
+  }
+
+  // ---------- cursor ----------
+
+  function refreshCursor() {
+    let c = '';
+    if (linkSource) c = 'crosshair';
+    else if (drag || pan || bendDrag) c = 'grabbing';
+    else if (spacePan) c = 'grab';
+    else if (hoverCursor) c = hoverCursor;
+    canvas.style.cursor = c;
+  }
+
+  function setHoverCursor(c) {
+    if (hoverCursor === c) return;
+    hoverCursor = c;
+    refreshCursor();
+  }
+
+  function updateHover(sx, sy) {
+    if (linkSource || drag || pan || bendDrag || pendingDown) return;
+    if (spacePan) { setHoverCursor(''); return; }
+    const now = performance.now();
+    if (now - lastHoverT < 55) return;
+    lastHoverT = now;
+    if (findLineHandle(sx, sy)) { setHoverCursor('pointer'); return; }
+    const hit = hitTest(sx, sy);
+    setHoverCursor(hit ? 'pointer' : '');
   }
 
   // ---------- colour transitions ----------
@@ -794,6 +970,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       const extra = layout ? Math.max(0, layout.R - BELIEF_R) * 3.2 : 0;
       const R = 90 + 1500 * eff + extra;
       if (b.x + R < B.x0 || b.x - R > B.x1 || b.y + R < B.y0 || b.y - R > B.y1) continue;
+      if (R * view.k < 8) continue;
       const a0 = T.light
         ? 0.03 + 0.2 * eff + 0.04 * look.pulse
         : 0.035 + 0.42 * eff + 0.1 * look.pulse;
@@ -816,6 +993,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         if (!info) continue;
         const look = reasonLook(info, r);
         if (!look.growCount) continue;
+        if (look.rr * view.k < 2.2) continue;
         const b = doc.beliefs[r.beliefId];
         if (!b || b.deleted) continue;
         const n = Math.min(look.growCount, 8);
@@ -840,6 +1018,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         const tc = tagColor(r.tag);
         if (!tc) continue;
         const look = reasonLook(info, r);
+        if (look.rr * view.k < 2.2) continue;
         const R = look.rr * 3.2;
         if (r.x + R < B.x0 || r.x - R > B.x1 || r.y + R < B.y0 || r.y - R > B.y1) continue;
         const lookB = looks.get(r.beliefId);
@@ -1067,7 +1246,7 @@ export function createCanvasView({ canvas, store, hooks }) {
           ctx.lineJoin = 'round';
           ctx.strokeStyle = rgba(T.taskHi, 0.85);
           ctx.stroke();
-        } else {
+        } else if (r * k > 2.5) {
           const g = ctx.createRadialGradient(
             t.x - r * 0.25, t.y - r * 0.3, r * 0.1,
             t.x, t.y, r
@@ -1082,6 +1261,11 @@ export function createCanvasView({ canvas, store, hooks }) {
           ctx.lineWidth = px(1.4 + 0.8 * m.pri);
           ctx.strokeStyle = rgba(mixc(col, [255, 255, 255], 0.55), 0.9);
           ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = rgba(col, 0.86);
+          ctx.fill();
         }
 
         if (t.note && t.note.trim()) {
@@ -1344,8 +1528,9 @@ export function createCanvasView({ canvas, store, hooks }) {
   function frame(ts) {
     rafId = 0;
     if (destroyed) return;
+    stepCamera(ts);
     renderNow(ts);
-    if (pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
+    if (cameraBusy() || pulses.size > 0 || linkSource || colorAnimating()) scheduleFrame();
     if (hooks.onFrame) hooks.onFrame();
   }
 
@@ -1436,7 +1621,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function beginLink(nodeId) {
     linkSource = nodeId;
-    canvas.style.cursor = 'crosshair';
+    refreshCursor();
     if (hooks.onLinkModeChange) hooks.onLinkModeChange(true);
     requestRender();
   }
@@ -1444,7 +1629,8 @@ export function createCanvasView({ canvas, store, hooks }) {
   function cancelLink() {
     if (!linkSource) return;
     linkSource = null;
-    canvas.style.cursor = '';
+    hoverCursor = '';
+    refreshCursor();
     if (hooks.onLinkModeChange) hooks.onLinkModeChange(false);
     requestRender();
   }
@@ -1479,23 +1665,131 @@ export function createCanvasView({ canvas, store, hooks }) {
     return null;
   }
 
+  // ---------- zoom to selection ----------
+
+  function selectionBounds(sel) {
+    if (!sel) return null;
+    if (sel.kind === 'link') {
+      const l = store.getLink(sel.id);
+      if (!l) return null;
+      const ends = linkEnds(l);
+      if (!ends) return null;
+      return {
+        points: [{ x: ends.ea.x, y: ends.ea.y }, { x: ends.eb.x, y: ends.eb.y }],
+        extent: 26,
+      };
+    }
+    if (sel.kind === 'belief') {
+      const b = store.getBelief(sel.id);
+      if (!b) return null;
+      const info = lights.get(b.id);
+      const layout = beliefLayout(info, b);
+      const points = [{ x: b.x, y: b.y }];
+      const doc = store.getDoc();
+      if (mode === 'beliefs') {
+        const kids = new Map();
+        for (const r of Object.values(doc.reasons)) {
+          if (r.deleted || r.beliefId !== b.id) continue;
+          const key = r.parentId || '';
+          if (!kids.has(key)) kids.set(key, []);
+          kids.get(key).push(r);
+        }
+        const stack = kids.get('') ? [...kids.get('')] : [];
+        const seen = new Set();
+        while (stack.length) {
+          const r = stack.pop();
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          points.push({ x: r.x, y: r.y });
+          for (const c of kids.get(r.id) || []) stack.push(c);
+        }
+      } else {
+        for (const t of Object.values(doc.tasks)) {
+          if (!t.deleted && t.beliefId === b.id) points.push({ x: t.x, y: t.y });
+        }
+      }
+      return { points, extent: layout.R + 24 };
+    }
+    if (!isKindInMode(sel.kind)) return null;
+    const e = store.getEntity(sel.kind, sel.id);
+    if (!e) return null;
+    let rr = 16;
+    const info = lights.get(e.beliefId);
+    if (sel.kind === 'reason') rr = info ? reasonLook(info, e).rr : 12;
+    else if (sel.kind === 'task') rr = taskRadiusFor(info, e);
+    return { points: [{ x: e.x, y: e.y }], extent: rr + 14, single: true };
+  }
+
+  function zoomToSelection() {
+    const sel = selected;
+    if (!sel || !cssW) return false;
+    const bounds = selectionBounds(sel);
+    if (!bounds) return false;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const ext = bounds.extent || 0;
+    for (const p of bounds.points) {
+      if (p.x - ext < minX) minX = p.x - ext;
+      if (p.x + ext > maxX) maxX = p.x + ext;
+      if (p.y - ext < minY) minY = p.y - ext;
+      if (p.y + ext > maxY) maxY = p.y + ext;
+    }
+    let k;
+    if (bounds.single) {
+      k = clamp(Math.max(view.k, 1.6), 1.6, 3.0);
+    } else {
+      const availW = Math.max(120, cssW - 96);
+      const availH = Math.max(120, cssH - 200);
+      const spanX = Math.max(1, maxX - minX);
+      const spanY = Math.max(1, maxY - minY);
+      k = clamp(Math.min(availW / spanX, availH / spanY), MIN_K, 2.4);
+    }
+    flyTo({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, k }, 280);
+    return true;
+  }
+
   // ---------- gestures ----------
 
   function startPan() {
     if (!pendingDown) return;
+    cancelCameraMotion();
     pan = { sx: pendingDown.sx, sy: pendingDown.sy, vx: view.x, vy: view.y };
-    canvas.style.cursor = 'grabbing';
+    refreshCursor();
   }
 
   function startPinch() {
     const pts = [...pointers.values()];
     if (pts.length < 2) return;
     const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    cancelCameraMotion();
+    lastPinch = null;
     pinch = {
       d0: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
       k0: view.k,
       worldMid: screenToWorld(mid.x, mid.y),
+      lastT: performance.now(),
+      lastK: view.k,
+      vlog: 0,
+      pointerType: pts[0].type || 'touch',
     };
+  }
+
+  function maybeStartPinchInertia() {
+    const lp = lastPinch;
+    lastPinch = null;
+    if (!lp || !smooth || reduceMotion()) return;
+    if (lp.type !== 'touch') return;
+    if (performance.now() - lp.t > 120) return;
+    if (Math.abs(lp.vlog) < 0.22) return;
+    if (view.k <= MIN_K + 1e-9 || view.k >= MAX_K - 1e-9) return;
+    inertia = {
+      vlog: lp.vlog,
+      sx: lp.sx,
+      sy: lp.sy,
+      wx: view.x + (lp.sx - cssW / 2) / view.k,
+      wy: view.y + (lp.sy - cssH / 2) / view.k,
+      age: 0,
+    };
+    scheduleFrame();
   }
 
   function startDrag(hit) {
@@ -1539,41 +1833,51 @@ export function createCanvasView({ canvas, store, hooks }) {
     drag = {
       items: list.map((en) => ({ entity: en, ox: en.x - world.x, oy: en.y - world.y })),
     };
-    canvas.style.cursor = 'grabbing';
+    refreshCursor();
   }
 
   function finishDrag() {
     if (!drag) return;
     const entities = drag.items.map((it) => it.entity);
     drag = null;
-    canvas.style.cursor = '';
+    hoverCursor = '';
+    refreshCursor();
     store.finishMove(entities);
-    requestRender();
-  }
-
-  function zoomAt(sx, sy, factor) {
-    const before = screenToWorld(sx, sy);
-    const k = clamp(view.k * factor, MIN_K, MAX_K);
-    if (k === view.k) return;
-    view.k = k;
-    view.x = before.x - (sx - cssW / 2) / k;
-    view.y = before.y - (sy - cssH / 2) / k;
-    store.setView(view);
     requestRender();
   }
 
   function onWheel(e) {
     e.preventDefault();
+    if (!cssW) return;
     const dy = clamp(e.deltaY, -240, 240);
     const speed = e.ctrlKey ? 0.012 : 0.0016;
-    zoomAt(e.clientX, e.clientY, Math.exp(-dy * speed));
+    const factor = Math.exp(-dy * speed);
+    if (!smooth || reduceMotion()) {
+      cancelCameraMotion();
+      zoomImmediateAt(e.clientX, e.clientY, factor);
+      return;
+    }
+    camTween = null;
+    inertia = null;
+    const base = wheelGoal ? viewFromWheelGoal() : view;
+    const g = zoomViewAt(base, e.clientX, e.clientY, factor);
+    if (g.k === base.k) return;
+    wheelGoal = {
+      k: g.k,
+      wx: g.x + (e.clientX - cssW / 2) / g.k,
+      wy: g.y + (e.clientY - cssH / 2) / g.k,
+      sx: e.clientX,
+      sy: e.clientY,
+    };
+    scheduleFrame();
   }
 
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
     e.preventDefault();
+    cancelCameraMotion();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
 
     if (pointers.size === 2) {
       if (drag) finishDrag();
@@ -1595,7 +1899,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     };
     pan = null; drag = null; pinch = null;
 
-    if (e.pointerType === 'mouse' && e.button === 1) {
+    if ((e.pointerType === 'mouse' && e.button === 1) || (spacePan && e.pointerType === 'mouse')) {
       pendingDown.moved = true;
       startPan();
     }
@@ -1603,7 +1907,10 @@ export function createCanvasView({ canvas, store, hooks }) {
 
   function onPointerMove(e) {
     const p = pointers.get(e.pointerId);
-    if (!p) return;
+    if (!p) {
+      if (e.pointerType === 'mouse') updateHover(e.clientX, e.clientY);
+      return;
+    }
     p.x = e.clientX; p.y = e.clientY;
 
     if (pointers.size === 2 && pinch) {
@@ -1614,6 +1921,22 @@ export function createCanvasView({ canvas, store, hooks }) {
       view.k = k;
       view.x = pinch.worldMid.x - (mid.x - cssW / 2) / k;
       view.y = pinch.worldMid.y - (mid.y - cssH / 2) / k;
+      const now = performance.now();
+      const dt = now - pinch.lastT;
+      if (dt >= 8) {
+        const v = Math.log(k / pinch.lastK) / (dt / 1000);
+        pinch.vlog = pinch.vlog * 0.55 + v * 0.45;
+        pinch.lastT = now;
+        pinch.lastK = k;
+      }
+      lastPinch = {
+        vlog: pinch.vlog,
+        t: now,
+        sx: mid.x,
+        sy: mid.y,
+        k,
+        type: pinch.pointerType,
+      };
       store.setView(view);
       requestRender();
       return;
@@ -1677,10 +2000,12 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (drag) finishDrag();
       if (bendDrag) finishBendDrag();
       drag = null; pan = null; pinch = null; pendingDown = null;
+      refreshCursor();
       return;
     }
 
     pinch = null;
+    maybeStartPinchInertia();
     if (bendDrag) {
       finishBendDrag();
       pendingDown = null;
@@ -1694,13 +2019,15 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (pan) {
       const wasTap = pendingDown && !pendingDown.moved;
       pan = null;
-      canvas.style.cursor = '';
+      hoverCursor = '';
+      refreshCursor();
       if (wasTap) tapPending(pendingDown);
       pendingDown = null;
       return;
     }
     if (pendingDown && !pendingDown.moved) tapPending(pendingDown);
     pendingDown = null;
+    refreshCursor();
   }
 
   function onPointerCancel(e) {
@@ -1708,8 +2035,9 @@ export function createCanvasView({ canvas, store, hooks }) {
     pointers.delete(e.pointerId);
     if (drag) finishDrag();
     if (bendDrag) finishBendDrag();
-    drag = null; pan = null; pinch = null; pendingDown = null;
-    canvas.style.cursor = '';
+    drag = null; pan = null; pinch = null; pendingDown = null; lastPinch = null;
+    hoverCursor = '';
+    refreshCursor();
   }
 
   function handleTap(p) {
@@ -1721,7 +2049,8 @@ export function createCanvasView({ canvas, store, hooks }) {
       if (hit && hit.kind !== 'link') {
         const src = linkSource;
         linkSource = null;
-        canvas.style.cursor = '';
+        hoverCursor = '';
+        refreshCursor();
         if (hit.id !== src) {
           const l = store.addLink(src, hit.id);
           if (l) select({ kind: 'link', id: l.id });
@@ -1739,7 +2068,8 @@ export function createCanvasView({ canvas, store, hooks }) {
         return;
       }
       linkSource = null;
-      canvas.style.cursor = '';
+      hoverCursor = '';
+      refreshCursor();
       if (hooks.onLinkModeChange) hooks.onLinkModeChange(false);
     }
 
@@ -1832,6 +2162,27 @@ export function createCanvasView({ canvas, store, hooks }) {
       showFull = !!v;
       requestRender();
     },
+    setCurveScale(v) {
+      const n = Number(v);
+      curveScale = Number.isFinite(n) ? clamp(n, 0.2, 4) : 1;
+      requestRender();
+    },
+    setSmooth(v) {
+      smooth = !!v;
+      if (!smooth) cancelCameraMotion();
+    },
+    setSpacePan(on) {
+      const next = !!on;
+      if (spacePan === next) return;
+      spacePan = next;
+      if (!spacePan) setHoverCursor('');
+      refreshCursor();
+    },
+    getView() { return { x: view.x, y: view.y, k: view.k }; },
+    flyTo,
+    zoomStep(factor) { zoomStepBy(factor); },
+    zoomTo,
+    zoomToSelection,
     getSelection: () => selected,
     clearSelection,
     selectById,
