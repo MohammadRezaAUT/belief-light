@@ -53,6 +53,11 @@ const searchCloseBtn = $('search-close');
 const btnSearch = $('btn-search');
 const btnUndo = $('btn-undo');
 const btnRedo = $('btn-redo');
+const minimapEl = $('minimap');
+const minimapPanelEl = $('minimap-panel');
+const minimapCanvas = $('minimap-canvas');
+const minimapToggleBtn = $('minimap-toggle');
+const prefMinimapEl = $('pref-minimap');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -68,6 +73,7 @@ const CURVE_SCALES = [0.5, 1, 1.8, 2.6];
 let showFull = false;
 let smooth = true;
 let curveScale = 1;
+let minimapEnabled = true;
 let themeId = 'amber';
 let customColors = null;
 try {
@@ -77,6 +83,7 @@ try {
     showFull = !!p.showFull;
     smooth = p.smooth !== false;
     if (CURVE_SCALES.includes(Number(p.curve))) curveScale = Number(p.curve);
+    minimapEnabled = p.minimap !== false;
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
   }
@@ -85,7 +92,7 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      showFull, smooth, curve: curveScale, theme: themeId, custom: customColors,
+      showFull, smooth, curve: curveScale, minimap: minimapEnabled, theme: themeId, custom: customColors,
     }));
   } catch (err) { /* ignore */ }
 }
@@ -168,6 +175,7 @@ const cv = createCanvasView({
     onFrame() {
       positionFloating();
       updateZoomReadout();
+      drawMinimap();
     },
   },
 });
@@ -289,8 +297,9 @@ const viewFitBtn = $('view-fit');
 const viewResetBtn = $('view-reset');
 
 function syncZoomHudVisibility() {
-  if (!zoomHudEl) return;
-  zoomHudEl.classList.toggle('hidden', !(mode === 'beliefs' || mode === 'action'));
+  const canvasMode = mode === 'beliefs' || mode === 'action';
+  if (zoomHudEl) zoomHudEl.classList.toggle('hidden', !canvasMode);
+  if (minimapEl) minimapEl.classList.toggle('hidden', !canvasMode || !minimapEnabled);
 }
 
 let lastZoomShown = -1;
@@ -353,6 +362,195 @@ if (zoomSelBtn) {
     e.currentTarget.blur();
     if (!cv.zoomToSelection()) toast('چیزی انتخاب نشده');
   });
+}
+
+// ---------- minimap ----------
+
+let minimapOpen = false;
+let minimapTransform = null;
+let minimapDrag = null;
+let minimapLastMove = 0;
+
+function cssRgba(c, a) {
+  if (!c) return `rgba(255, 255, 255, ${a})`;
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+}
+
+function setMinimapOpen(open) {
+  minimapOpen = !!open;
+  if (minimapPanelEl) minimapPanelEl.classList.toggle('hidden', !minimapOpen);
+  if (minimapToggleBtn) {
+    minimapToggleBtn.setAttribute('aria-expanded', minimapOpen ? 'true' : 'false');
+    minimapToggleBtn.setAttribute('aria-label', minimapOpen ? 'بستن نقشهٔ کوچک بوم' : 'باز کردن نقشهٔ کوچک بوم');
+  }
+  if (minimapOpen) {
+    drawMinimap();
+    if (cvReady) cv.requestRender();
+  }
+}
+
+function minimapNodePos(doc, id) {
+  const b = doc.beliefs[id];
+  if (b && !b.deleted) return b;
+  const r = doc.reasons[id];
+  if (r && !r.deleted) return r;
+  const t = doc.tasks[id];
+  if (t && !t.deleted) return t;
+  return null;
+}
+
+function drawMinimap() {
+  if (!cvReady || !minimapOpen || !minimapEnabled) return;
+  if (!minimapCanvas || !minimapCanvas.clientWidth) return;
+  const cw = minimapCanvas.clientWidth;
+  const ch = minimapCanvas.clientHeight;
+  const ratio = Math.min(window.devicePixelRatio || 1, 3);
+  const tw = Math.max(1, Math.round(cw * ratio));
+  const th = Math.max(1, Math.round(ch * ratio));
+  if (minimapCanvas.width !== tw || minimapCanvas.height !== th) {
+    minimapCanvas.width = tw;
+    minimapCanvas.height = th;
+  }
+  const ctx2 = minimapCanvas.getContext('2d');
+  if (!ctx2) return;
+  ctx2.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx2.clearRect(0, 0, cw, ch);
+
+  const doc = store.getDoc();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const include = (x, y) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+  for (const b of Object.values(doc.beliefs)) {
+    if (b.deleted) continue;
+    include(b.x, b.y);
+  }
+  for (const r of Object.values(doc.reasons)) {
+    if (r.deleted) continue;
+    include(r.x, r.y);
+  }
+  for (const t of Object.values(doc.tasks)) {
+    if (t.deleted) continue;
+    include(t.x, t.y);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = -600; maxX = 600; minY = -600; maxY = 600;
+  } else {
+    const spanX0 = Math.max(1, maxX - minX);
+    const spanY0 = Math.max(1, maxY - minY);
+    const padX = Math.max(200, spanX0 * 0.18);
+    const padY = Math.max(200, spanY0 * 0.18);
+    minX -= padX; maxX += padX;
+    minY -= padY; maxY += padY;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const inner = 8;
+  const scale = Math.min((cw - inner) / spanX, (ch - inner) / spanY);
+  const ox = (cw - spanX * scale) / 2;
+  const oy = (ch - spanY * scale) / 2;
+  minimapTransform = { minX, minY, scale, ox, oy };
+  const mx = (wx) => (wx - minX) * scale + ox;
+  const my = (wy) => (wy - minY) * scale + oy;
+
+  const T = themeObj.canvas;
+  ctx2.save();
+
+  const linkCol = mode === 'action' ? T.task : T.reason;
+  ctx2.lineWidth = 0.8;
+  ctx2.strokeStyle = cssRgba(linkCol, 0.3);
+  ctx2.beginPath();
+  for (const l of Object.values(doc.links)) {
+    if (l.deleted) continue;
+    const ea = minimapNodePos(doc, l.a);
+    const eb = minimapNodePos(doc, l.b);
+    if (!ea || !eb) continue;
+    ctx2.moveTo(mx(ea.x), my(ea.y));
+    ctx2.lineTo(mx(eb.x), my(eb.y));
+  }
+  ctx2.stroke();
+
+  const view = cv.getView();
+  const halfW = (window.innerWidth / 2) / view.k;
+  const halfH = (window.innerHeight / 2) / view.k;
+  const vx0 = mx(view.x - halfW);
+  const vy0 = my(view.y - halfH);
+  const vw = (halfW * 2) * scale;
+  const vh = (halfH * 2) * scale;
+  if (vw > 0 && vh > 0) {
+    ctx2.fillStyle = cssRgba(T.accent, 0.08);
+    ctx2.fillRect(vx0, vy0, vw, vh);
+    ctx2.lineWidth = 1.2;
+    ctx2.strokeStyle = cssRgba(T.accent, 0.85);
+    ctx2.strokeRect(vx0 + 0.5, vy0 + 0.5, Math.max(1, vw - 1), Math.max(1, vh - 1));
+  }
+
+  for (const b of Object.values(doc.beliefs)) {
+    if (b.deleted) continue;
+    const info = lights.get(b.id);
+    const rank = info ? info.rank : 0;
+    const col = store.rankColor(rank);
+    const rad = 2 + Math.max(0, Math.min(10, rank)) * 0.16;
+    ctx2.beginPath();
+    ctx2.arc(mx(b.x), my(b.y), rad, 0, Math.PI * 2);
+    ctx2.fillStyle = cssRgba(col, 0.95);
+    ctx2.fill();
+  }
+  ctx2.restore();
+}
+
+function minimapWorldAt(clientX, clientY) {
+  if (!minimapTransform || !minimapCanvas) return null;
+  const rect = minimapCanvas.getBoundingClientRect();
+  const { minX, minY, scale, ox, oy } = minimapTransform;
+  if (!(scale > 0)) return null;
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  return {
+    x: (x - ox) / scale + minX,
+    y: (y - oy) / scale + minY,
+  };
+}
+
+function minimapJumpTo(clientX, clientY, dur) {
+  const w = minimapWorldAt(clientX, clientY);
+  if (!w) return;
+  const v = cv.getView();
+  cv.flyTo({ x: w.x, y: w.y, k: v.k }, dur);
+}
+
+if (minimapToggleBtn) {
+  minimapToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    setMinimapOpen(!minimapOpen);
+  });
+}
+
+if (minimapCanvas) {
+  minimapCanvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    try { minimapCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    minimapDrag = { id: e.pointerId };
+    minimapLastMove = 0;
+    minimapJumpTo(e.clientX, e.clientY, 180);
+  });
+  minimapCanvas.addEventListener('pointermove', (e) => {
+    if (!minimapDrag || minimapDrag.id !== e.pointerId) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - minimapLastMove < 30) return;
+    minimapLastMove = now;
+    minimapJumpTo(e.clientX, e.clientY, 120);
+  });
+  const endMinimapDrag = (e) => {
+    if (minimapDrag && minimapDrag.id === e.pointerId) minimapDrag = null;
+  };
+  minimapCanvas.addEventListener('pointerup', endMinimapDrag);
+  minimapCanvas.addEventListener('pointercancel', endMinimapDrag);
 }
 
 // ---------- search in the canvas ----------
@@ -1236,6 +1434,7 @@ function openSettings() {
   refreshSyncUi();
   prefShowFullEl.checked = showFull;
   if (prefSmoothEl) prefSmoothEl.checked = smooth;
+  if (prefMinimapEl) prefMinimapEl.checked = minimapEnabled;
   refreshCurveBtns();
   refreshThemeTiles();
   fillCustomInputs();
@@ -1318,6 +1517,17 @@ if (prefSmoothEl) {
     savePrefs();
     cv.setSmooth(smooth);
     toast(smooth ? 'حرکت نرم روشن شد' : 'حرکت نرم خاموش شد');
+  });
+}
+
+if (prefMinimapEl) {
+  prefMinimapEl.checked = minimapEnabled;
+  prefMinimapEl.addEventListener('change', () => {
+    minimapEnabled = prefMinimapEl.checked;
+    savePrefs();
+    if (!minimapEnabled) setMinimapOpen(false);
+    syncZoomHudVisibility();
+    toast(minimapEnabled ? 'نقشهٔ کوچک روشن شد' : 'نقشهٔ کوچک خاموش شد');
   });
 }
 

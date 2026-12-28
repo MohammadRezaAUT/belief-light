@@ -80,6 +80,18 @@
     <button id="zoom-selection" class="zh-btn zh-text hidden" type="button" aria-label="زوم روی انتخاب" title="زوم روی انتخاب (Shift+2)">زوم روی انتخاب</button>
   </div>
 
+  <div id="minimap" class="minimap hidden" aria-label="نقشهٔ کوچک بوم">
+    <div id="minimap-panel" class="minimap-panel hidden">
+      <canvas id="minimap-canvas" width="244" height="244" aria-label="نقشهٔ بوم"></canvas>
+    </div>
+    <button id="minimap-toggle" class="minimap-toggle" type="button" aria-label="باز کردن نقشهٔ کوچک بوم" aria-expanded="false" title="نقشهٔ کوچک بوم">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"></path>
+        <path d="M9 4v14M15 6v14"></path>
+      </svg>
+    </button>
+  </div>
+
   <div id="search" class="search-overlay hidden" role="dialog" aria-modal="true" aria-label="جست‌وجو در بوم" aria-hidden="true">
     <div class="search-panel">
       <div class="search-row">
@@ -272,6 +284,13 @@
             <em>زوم با دکمه‌ها و میان‌برها نرم و روان می‌شود و وقتی دو انگشت را از هم رها کنی، زوم با شتاب خودش ادامه می‌یابد.</em>
           </span>
         </label>
+        <label class="switch-row">
+          <input id="pref-minimap" type="checkbox" checked>
+          <span>
+            <strong>نقشهٔ کوچک بوم</strong>
+            <em>نقشهٔ جمع‌وجور گوشهٔ بوم با نقطه‌های رنگی باورها، خط‌های اتصال و کادر نمای فعلی؛ با دکمه‌اش باز و بسته می‌شود و با زدن یا کشیدن روی آن دوربین نرم جابه‌جا می‌شود.</em>
+          </span>
+        </label>
         <h3>نما و زوم</h3>
         <div class="row">
           <button id="view-fit" class="btn" type="button">وسط باورها</button>
@@ -352,6 +371,7 @@
           <li>هر اتصال، دلیل یا کاری را که انتخاب کنی، یک دستهٔ گرد وسط خطش می‌آید؛ بکشش تا خم خط را عوض کنی و رویش بزن تا خم خودکار شود. می‌توانی خیلی دورتر از قبل هم زوم اوت کنی؛ دایره‌های باور همان اندازهٔ خوانا می‌مانند و خم خط را می‌توانی تا چند برابر طولش بکشی.</li>
           <li>گوشهٔ پایین-چپ بوم، نوار زوم است: + و − و درصد زوم، «جا شدن» و «زوم روی انتخاب». روی لپ‌تاپ: + و − برای زوم، 0 برای ۱۰۰٪، Shift+1 برای جا شدن، Shift+2 برای زوم روی انتخاب و نگه‌داشتن Space با کشیدن ماوس برای جابه‌جایی.</li>
           <li>در تنظیمات «حرکت نرم» زوم و شتاب رهاکردن دو انگشت را کنترل می‌کند و «انحنای طبیعی خطوط» تعیین می‌کند خطوط خودکار چقدر خمیده باشند.</li>
+          <li>گوشهٔ پایین-راست بوم، نقشهٔ کوچک است؛ با دکمه‌اش باز و بسته می‌شود و با زدن یا کشیدن روی نقشه، دوربین نرم به آن نقطه می‌رود. در تنظیمات هم می‌شود روشن یا خاموشش کرد.</li>
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>
           <li>با دکمهٔ ذره‌بین در نوار بالا یا کلید / در باورها، دلیل‌ها و کارها جست‌وجو کن؛ با انتخاب هر نتیجه دوربین نرم به همان گره می‌رود و هاله‌ای دورش می‌تابد.</li>
