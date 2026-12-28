@@ -32,7 +32,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -196,7 +196,7 @@ function emptyDoc() {
   return {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
-    tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {},
+    tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {}, practice: {},
   };
 }
 
@@ -1015,6 +1015,28 @@ export function deleteNoteMedia(id) {
 
 export function serializedSize() {
   try { return JSON.stringify(doc).length; } catch (err) { return 0; }
+}
+
+// ---------- the today page: practice days ----------
+
+export function listPracticeDays() {
+  return Object.values(doc.practice).filter(isLive).map((p) => p.day).filter(Boolean);
+}
+
+export function hasPracticeDay(day) {
+  const p = doc.practice[String(day)];
+  return !!(p && !p.deleted);
+}
+
+export function markPracticeDay(day) {
+  const key = String(day || '');
+  if (!key) return false;
+  const existing = doc.practice[key];
+  if (existing && !existing.deleted) return false;
+  const now = Date.now();
+  doc.practice[key] = { id: key, day: key, createdAt: now, updatedAt: now, deleted: false };
+  changed('practice');
+  return true;
 }
 
 // ---------- light & rank ----------

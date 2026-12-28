@@ -6,6 +6,7 @@ import { createCanvasView } from './canvas.js';
 import { createActionWorld } from './action.js';
 import { createIntentions } from './intentions.js';
 import { createNotes } from './notes.js';
+import { createToday } from './today.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
 } from './themes.js';
@@ -36,6 +37,7 @@ const readerModeBtn = $('reader-mode');
 const fabEl = $('btn-add-belief');
 const intentRoot = $('intentions');
 const notesRoot = $('notes');
+const todayRoot = $('today');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -127,6 +129,10 @@ const intentions = createIntentions({
 
 const notes = createNotes({
   onConfirm(message, okLabel) { return confirmDialog(message, okLabel); },
+  onToast(message) { toast(message); },
+});
+
+const today = createToday({
   onToast(message) { toast(message); },
 });
 
@@ -227,13 +233,15 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
   const leavingNotes = mode === 'notes';
+  const leavingToday = mode === 'today';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
+  const enteringToday = next === 'today';
   mode = next;
 
   syncZoomHudVisibility();
@@ -256,6 +264,22 @@ function setMode(next) {
   if (leavingNotes) {
     notes.deactivate();
     notesRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingToday) {
+    today.deactivate();
+    todayRoot.setAttribute('aria-hidden', 'true');
+  }
+
+  if (enteringToday) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    todayRoot.classList.remove('hidden');
+    todayRoot.setAttribute('aria-hidden', 'false');
+    today.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
   }
 
   if (enteringIntention) {
@@ -683,6 +707,8 @@ function updateHistoryButtons() {
 function refreshAfterHistory() {
   actionWorld.refresh();
   intentions.refresh();
+  notes.refresh();
+  today.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1264,7 +1290,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today');
 }
 
 // ---------- store subscription ----------
@@ -1275,13 +1301,14 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice') return;
 
   if (kind !== 'move') {
     lights = store.computeLights();
     cv.setLights(lights);
     actionWorld.setLights(lights);
     intentions.setLights(lights);
+    today.setLights(lights);
   }
 
   const sel = cv.getSelection();
@@ -1295,6 +1322,7 @@ store.subscribe((kind, info) => {
     actionWorld.refresh();
     intentions.refresh();
     notes.refresh();
+    today.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -1353,6 +1381,7 @@ function applyThemeState() {
   cv.setTheme(themeObj.canvas);
   actionWorld.setLights(lights);
   intentions.setLights(lights);
+  today.refresh();
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -1803,5 +1832,6 @@ syncZoomHudVisibility();
 cv.setLights(lights);
 actionWorld.setLights(lights);
 intentions.setLights(lights);
+today.setLights(lights);
 updateIntro();
 sync.attach();
