@@ -51,6 +51,8 @@ const searchInput = $('search-input');
 const searchResultsEl = $('search-results');
 const searchCloseBtn = $('search-close');
 const btnSearch = $('btn-search');
+const btnUndo = $('btn-undo');
+const btnRedo = $('btn-redo');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -472,6 +474,42 @@ if (btnSearch) btnSearch.addEventListener('click', openSearch);
 if (searchCloseBtn) searchCloseBtn.addEventListener('click', closeSearch);
 if (searchEl) searchEl.addEventListener('click', (e) => { if (e.target === searchEl) closeSearch(); });
 if (searchInput) searchInput.addEventListener('input', renderSearchResults);
+
+// ---------- undo / redo ----------
+
+function updateHistoryButtons() {
+  if (btnUndo) btnUndo.disabled = !store.canUndo();
+  if (btnRedo) btnRedo.disabled = !store.canRedo();
+}
+
+function refreshAfterHistory() {
+  actionWorld.refresh();
+  intentions.refresh();
+  if (sheetBeliefId) {
+    if (store.getBelief(sheetBeliefId)) renderReasonSheet();
+    else closeReasonSheet();
+  }
+  if (readerId) {
+    if (store.getReason(readerId)) fillReader(readerId);
+    else closeReader(false);
+  }
+  if (tagPickerId && !store.getReason(tagPickerId)) closeTagPicker();
+  const sel = cv.getSelection();
+  if (sel && store.getEntity(sel.kind, sel.id)) showToolbar(sel);
+  else if (sel) cv.clearSelection();
+  cv.requestRender();
+  updateHistoryButtons();
+}
+
+function applyHistory(which) {
+  const ok = which === 'redo' ? store.redo() : store.undo();
+  if (!ok) return;
+  refreshAfterHistory();
+}
+
+if (btnUndo) btnUndo.addEventListener('click', (e) => { e.currentTarget.blur(); applyHistory('undo'); });
+if (btnRedo) btnRedo.addEventListener('click', (e) => { e.currentTarget.blur(); applyHistory('redo'); });
+updateHistoryButtons();
 
 // ---------- node toolbar ----------
 
@@ -1034,6 +1072,7 @@ function updateIntro() {
 // ---------- store subscription ----------
 
 store.subscribe((kind, info) => {
+  updateHistoryButtons();
   if (info && info.pulseBeliefs) {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
@@ -1425,6 +1464,17 @@ function isTypingTarget(t) {
 
 window.addEventListener('keydown', (e) => {
   const typing = isTypingTarget(e.target);
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.altKey && !typing &&
+      settingsEl.classList.contains('hidden') &&
+      confirmEl.classList.contains('hidden') &&
+      !searchOpen &&
+      (mode === 'beliefs' || mode === 'action' || actionWorld.isOpen()) &&
+      (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')) {
+    e.preventDefault();
+    applyHistory(e.shiftKey ? 'redo' : 'undo');
+    return;
+  }
   const canvasShortcuts = (mode === 'beliefs' || mode === 'action') &&
     !typing &&
     settingsEl.classList.contains('hidden') &&

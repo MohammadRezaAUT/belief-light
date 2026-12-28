@@ -80,6 +80,108 @@ let view = loadView();
 const listeners = new Set();
 let saveTimer = 0;
 
+// ---------- session history for the canvas edits ----------
+
+const HISTORY_COLLECTIONS = ['beliefs', 'reasons', 'links', 'tasks'];
+const HISTORY_KINDS = new Set(['change', 'move', 'task']);
+const HISTORY_LIMIT = 60;
+const undoStack = [];
+const redoStack = [];
+let lastSnapshot = null;
+let historyCoalesceKey = '';
+let historyLastPush = 0;
+
+function snapshotEditable() {
+  return JSON.stringify({
+    beliefs: doc.beliefs,
+    reasons: doc.reasons,
+    links: doc.links,
+    tasks: doc.tasks,
+  });
+}
+
+function pushUndo(entry) {
+  if (!entry || !entry.before || !entry.after) return false;
+  if (entry.before === entry.after) return false;
+  const top = undoStack[undoStack.length - 1];
+  if (top && top.before === entry.before && top.after === entry.after) return false;
+  undoStack.push(entry);
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  return true;
+}
+
+lastSnapshot = snapshotEditable();
+
+export function canUndo() { return undoStack.length > 0; }
+export function canRedo() { return redoStack.length > 0; }
+
+function applyHistoryEntry(entry, direction) {
+  let target, reference;
+  try {
+    target = JSON.parse(direction === 'undo' ? entry.before : entry.after);
+    reference = JSON.parse(direction === 'undo' ? entry.after : entry.before);
+  } catch (err) {
+    return false;
+  }
+  if (!target || typeof target !== 'object' || !reference || typeof reference !== 'object') return false;
+  const now = Date.now();
+  for (const name of HISTORY_COLLECTIONS) {
+    const tColl = target[name] && typeof target[name] === 'object' ? target[name] : {};
+    const rColl = reference[name] && typeof reference[name] === 'object' ? reference[name] : {};
+    const cur = doc[name] && typeof doc[name] === 'object' ? doc[name] : {};
+    const keys = new Set([...Object.keys(tColl), ...Object.keys(rColl)]);
+    for (const k of keys) {
+      const tb = tColl[k];
+      const rb = rColl[k];
+      if (JSON.stringify(tb) === JSON.stringify(rb)) continue; // this action did not touch it
+      const a = cur[k];
+      if (!tb) {
+        // the action created this entity; going back removes it with a tombstone for sync
+        if (a) {
+          if (!a.deleted) doc[name][k] = { ...a, deleted: true, updatedAt: now };
+        } else {
+          doc[name][k] = { id: k, deleted: true, createdAt: now, updatedAt: now };
+        }
+      } else if (!a || JSON.stringify(a) !== JSON.stringify(tb)) {
+        const next = { ...tb };
+        if (a && a.createdAt && !next.createdAt) next.createdAt = a.createdAt;
+        next.updatedAt = now;
+        doc[name][k] = next;
+      }
+    }
+  }
+  lastSnapshot = snapshotEditable();
+  historyCoalesceKey = '';
+  touch();
+  scheduleSave();
+  return true;
+}
+
+export function undo() {
+  if (!undoStack.length) return false;
+  const entry = undoStack.pop();
+  if (!applyHistoryEntry(entry, 'undo')) {
+    undoStack.push(entry);
+    return false;
+  }
+  redoStack.push(entry);
+  if (redoStack.length > HISTORY_LIMIT) redoStack.shift();
+  emit('change', { history: true });
+  return true;
+}
+
+export function redo() {
+  if (!redoStack.length) return false;
+  const entry = redoStack.pop();
+  if (!applyHistoryEntry(entry, 'redo')) {
+    redoStack.push(entry);
+    return false;
+  }
+  pushUndo(entry);
+  emit('change', { history: true });
+  return true;
+}
+
 export function uid(prefix) {
   let rnd;
   if (globalThis.crypto && typeof crypto.randomUUID === 'function') {
@@ -168,9 +270,30 @@ function emit(kind, info) {
 function touch() { doc.updatedAt = Date.now(); }
 
 function changed(kind, info) {
+  const k = kind || 'change';
+  const opts = (info && typeof info === 'object') ? info : {};
+  const after = snapshotEditable();
+  if (HISTORY_KINDS.has(k) && opts.history !== false) {
+    const coalesce = opts.coalesce || '';
+    const now = Date.now();
+    const mergeWithLast = !!(coalesce && coalesce === historyCoalesceKey &&
+      now - historyLastPush < 900 && undoStack.length);
+    if (mergeWithLast) {
+      undoStack[undoStack.length - 1].after = after;
+      historyLastPush = now;
+    } else {
+      const pushed = pushUndo({ before: lastSnapshot, after });
+      if (pushed) redoStack.length = 0;
+      historyLastPush = now;
+    }
+    historyCoalesceKey = coalesce;
+  } else {
+    historyCoalesceKey = '';
+  }
+  lastSnapshot = after;
   touch();
   scheduleSave();
-  emit(kind || 'change', info);
+  emit(k, info);
 }
 
 export function isLive(e) { return !!e && !e.deleted; }
@@ -486,7 +609,7 @@ export function deletePrompt(id) {
       l.updatedAt = now;
     }
   }
-  changed('task', { pulseBeliefs: [p.beliefId] });
+  changed('task', { pulseBeliefs: [p.beliefId], history: false });
 }
 
 export function getAnswer(beliefId, key) {
@@ -554,7 +677,7 @@ export function setTaskText(id, text) {
   if (t.text === clean) return;
   t.text = clean;
   t.updatedAt = Date.now();
-  changed('task');
+  changed('task', { coalesce: 'task-text:' + id });
 }
 
 export function setTaskNote(id, note) {
@@ -563,7 +686,7 @@ export function setTaskNote(id, note) {
   if (t.note === note) return;
   t.note = note;
   t.updatedAt = Date.now();
-  changed('task');
+  changed('task', { coalesce: 'task-note:' + id });
 }
 
 export function deleteTask(id) {
@@ -1032,6 +1155,8 @@ export function mergeDocs(a, b) {
 
 export function applyMerged(merged, kind = 'merged') {
   doc = normalizeDoc(merged);
+  lastSnapshot = snapshotEditable();
+  historyCoalesceKey = '';
   scheduleSave();
   emit(kind);
 }
@@ -1046,6 +1171,8 @@ export function importJson(text) {
   if (!parsed || typeof parsed !== 'object' || !parsed.beliefs) throw new Error('فایل معتبر نبود');
   const { doc: merged } = mergeDocs(doc, parsed);
   doc = normalizeDoc(merged);
+  lastSnapshot = snapshotEditable();
+  historyCoalesceKey = '';
   scheduleSave();
   emit('merged', { imported: true });
 }

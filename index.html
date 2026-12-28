@@ -31,6 +31,18 @@
       <button type="button" role="tab" data-mode="notes" aria-selected="false">یادداشت</button>
     </div>
     <div class="top-actions">
+      <button id="btn-undo" class="icon-btn" type="button" aria-label="برگشت" title="برگشت (Ctrl+Z / ⌘Z)" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 14L4 9l5-5"></path>
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+        </svg>
+      </button>
+      <button id="btn-redo" class="icon-btn" type="button" aria-label="از نو" title="از نو (Shift+Ctrl+Z / ⇧⌘Z)" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 14l5-5-5-5"></path>
+          <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path>
+        </svg>
+      </button>
       <button id="btn-search" class="icon-btn" type="button" aria-label="جست‌وجو" title="جست‌وجو (/)">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="6.5"></circle>
@@ -343,6 +355,7 @@
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>
           <li>با دکمهٔ ذره‌بین در نوار بالا یا کلید / در باورها، دلیل‌ها و کارها جست‌وجو کن؛ با انتخاب هر نتیجه دوربین نرم به همان گره می‌رود و هاله‌ای دورش می‌تابد.</li>
+          <li>دو دکمهٔ برگشت و از نو در نوار بالا (یا Ctrl+Z / ⌘Z و Shift+Ctrl+Z / ⇧⌘Z) آخرین ویرایش‌های همین نشست را برمی‌گردانند: افزودن، ویرایش و حذف باور، دلیل، اتصال و کار، جابه‌جایی گره‌ها، خم خط‌ها و تیک کارها.</li>
           <li>در تنظیمات، «نمایش کامل» را روشن یا خاموش کن تا متن کامل دلیل‌ها در کادر شیشه‌ای امتحان شود؛ متن باور هم داخل دایرهٔ خودش جا می‌گیرد و دایره به اندازهٔ متن بزرگ می‌شود.</li>
           <li>در خواندن هر دلیل، دکمهٔ «خلاصه» متنش را دوخطی و جمع‌وجور می‌کند و «متن کامل» برش می‌گرداند؛ این انتخاب برای همان دلیل ذخیره می‌ماند.</li>
           <li>در تنظیمات «تم و رنگ» چند تم کامل (کهربایی، دریا، باغ، جنگل، مسی، نئون، کاغذ و مرکب) هست و «شخصی‌سازی کامل رنگ‌ها» همه‌چیز را با سلیقهٔ خودت عوض می‌کند.</li>

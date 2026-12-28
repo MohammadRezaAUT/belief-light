@@ -2176,6 +2176,8 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   justify-content: center;
   text-align: center;
 }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.icon-btn:disabled:active { transform: none; }
 .zh-btn:hover, .zh-level:hover { background: rgba(var(--th-ink), 0.12); }
 .zh-btn:active, .zh-level:active { transform: scale(0.95); }
 #zoom-in, #zoom-out { font-size: 19px; font-weight: 500; }
@@ -2322,4 +2324,16 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   font-size: 13px;
   line-height: 1.9;
   color: rgba(var(--th-ink), 0.6);
+}
+
+@media (max-width: 430px) {
+  .topbar { padding-left: 8px; padding-right: 8px; }
+  .top-actions { gap: 4px; }
+  .top-actions .icon-btn, .top-actions .sync-dot { width: 32px; height: 32px; }
+  .view-switch button { padding: 6px 6px; font-size: 10.5px; }
+}
+@media (max-width: 380px) {
+  .brand { display: none; }
+  .top-actions { gap: 3px; }
+  .top-actions .icon-btn, .top-actions .sync-dot { width: 30px; height: 30px; }
 }
