@@ -32,7 +32,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice', 'rankHistory'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -197,6 +197,7 @@ function emptyDoc() {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
     tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {}, practice: {},
+    rankHistory: {},
   };
 }
 
@@ -1039,6 +1040,64 @@ export function markPracticeDay(day) {
   return true;
 }
 
+// ---------- rank history for the progress page ----------
+
+const HISTORY_POINTS_LIMIT = 240;
+let lastRankSignature = null;
+
+function signatureHash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+export function listRankHistory() {
+  return Object.values(doc.rankHistory)
+    .filter(isLive)
+    .filter((p) => Number.isFinite(Number(p.t)) && Number.isFinite(Number(p.avg)))
+    .sort((a, b) => Number(a.t) - Number(b.t));
+}
+
+function recordRankHistory(lights) {
+  const parts = [];
+  let sum = 0;
+  for (const [id, info] of lights) {
+    const r = Math.round((Number(info.rank) || 0) * 1000) / 1000;
+    parts.push(id + ':' + r);
+    sum += r;
+  }
+  parts.sort();
+  const signature = signatureHash(parts.length + '|' + parts.join(','));
+  if (lastRankSignature === null) {
+    const existing = listRankHistory();
+    const latest = existing.length ? existing[existing.length - 1] : null;
+    lastRankSignature = latest && latest.sig ? String(latest.sig) : '';
+  }
+  if (signature === lastRankSignature) return;
+  lastRankSignature = signature;
+  if (!parts.length) return;
+  const now = Date.now();
+  const id = uid('h');
+  doc.rankHistory[id] = {
+    id, t: now, avg: sum / parts.length, total: sum, beliefs: parts.length,
+    sig: signature, createdAt: now, updatedAt: now, deleted: false,
+  };
+  const live = Object.values(doc.rankHistory)
+    .filter(isLive)
+    .sort((a, b) => Number(a.t) - Number(b.t));
+  if (live.length > HISTORY_POINTS_LIMIT) {
+    for (const old of live.slice(0, live.length - HISTORY_POINTS_LIMIT)) {
+      delete doc.rankHistory[old.id];
+    }
+  }
+  touch();
+  scheduleSave();
+  emit('rankHistory');
+}
+
 // ---------- light & rank ----------
 
 export function computeLights() {
@@ -1143,6 +1202,7 @@ export function computeLights() {
     info.brightness = info.rank / 10;
     info.actionGlow = info.done / (info.done + 3);
   }
+  recordRankHistory(lights);
   return lights;
 }
 

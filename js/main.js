@@ -7,6 +7,7 @@ import { createActionWorld } from './action.js';
 import { createIntentions } from './intentions.js';
 import { createNotes } from './notes.js';
 import { createToday } from './today.js';
+import { createProgress } from './progress.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
 } from './themes.js';
@@ -38,6 +39,7 @@ const fabEl = $('btn-add-belief');
 const intentRoot = $('intentions');
 const notesRoot = $('notes');
 const todayRoot = $('today');
+const progressRoot = $('progress');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -136,6 +138,8 @@ const today = createToday({
   onToast(message) { toast(message); },
 });
 
+const progress = createProgress();
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -233,15 +237,17 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
   const leavingNotes = mode === 'notes';
   const leavingToday = mode === 'today';
+  const leavingProgress = mode === 'progress';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
+  const enteringProgress = next === 'progress';
   mode = next;
 
   syncZoomHudVisibility();
@@ -269,6 +275,10 @@ function setMode(next) {
     today.deactivate();
     todayRoot.setAttribute('aria-hidden', 'true');
   }
+  if (leavingProgress) {
+    progress.deactivate();
+    progressRoot.setAttribute('aria-hidden', 'true');
+  }
 
   if (enteringToday) {
     hideToolbar();
@@ -277,6 +287,18 @@ function setMode(next) {
     todayRoot.classList.remove('hidden');
     todayRoot.setAttribute('aria-hidden', 'false');
     today.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringProgress) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    progressRoot.classList.remove('hidden');
+    progressRoot.setAttribute('aria-hidden', 'false');
+    progress.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -709,6 +731,7 @@ function refreshAfterHistory() {
   intentions.refresh();
   notes.refresh();
   today.refresh();
+  progress.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1290,7 +1313,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress');
 }
 
 // ---------- store subscription ----------
@@ -1301,7 +1324,7 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory') return;
 
   if (kind !== 'move') {
     lights = store.computeLights();
@@ -1309,6 +1332,7 @@ store.subscribe((kind, info) => {
     actionWorld.setLights(lights);
     intentions.setLights(lights);
     today.setLights(lights);
+    progress.setLights(lights);
   }
 
   const sel = cv.getSelection();
@@ -1323,6 +1347,7 @@ store.subscribe((kind, info) => {
     intentions.refresh();
     notes.refresh();
     today.refresh();
+    progress.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -1382,6 +1407,7 @@ function applyThemeState() {
   actionWorld.setLights(lights);
   intentions.setLights(lights);
   today.refresh();
+  progress.setLights(lights);
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -1833,5 +1859,6 @@ cv.setLights(lights);
 actionWorld.setLights(lights);
 intentions.setLights(lights);
 today.setLights(lights);
+progress.setLights(lights);
 updateIntro();
 sync.attach();

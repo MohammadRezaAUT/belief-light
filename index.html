@@ -28,6 +28,7 @@
       <button type="button" role="tab" data-mode="beliefs" class="active" aria-selected="true">باورها</button>
       <button type="button" role="tab" data-mode="action" aria-selected="false">عمل</button>
       <button type="button" role="tab" data-mode="today" aria-selected="false">امروز</button>
+      <button type="button" role="tab" data-mode="progress" aria-selected="false">پیشرفت</button>
       <button type="button" role="tab" data-mode="intention" aria-selected="false">نیت</button>
       <button type="button" role="tab" data-mode="notes" aria-selected="false">یادداشت</button>
     </div>
@@ -177,6 +178,37 @@
         <div id="today-streak" class="today-streak" title="روزهای پشت‌سرهم تمرین"></div>
       </header>
       <div id="today-body"></div>
+    </div>
+  </section>
+
+  <section id="progress" class="progress hidden" aria-hidden="true" aria-labelledby="progress-title">
+    <div class="progress-inner">
+      <header class="progress-head">
+        <div>
+          <div class="pr-kicker">نور در طول زمان</div>
+          <h1 id="progress-title" class="pr-title">پیشرفت نور</h1>
+        </div>
+      </header>
+      <div class="progress-grid">
+        <div class="progress-chart-card" id="progress-chart-card">
+          <div class="pr-card-head">نمودار رتبهٔ باورها</div>
+          <div class="pr-chart-wrap">
+            <canvas id="progress-chart" aria-label="نمودار خطی رتبهٔ باورها"></canvas>
+            <div id="progress-empty" class="pr-empty hidden">هنوز تغییری در رتبه‌ها ثبت نشده؛ با افزودن دلیل یا تیک‌زدن کارها نمودار پر می‌شود.</div>
+          </div>
+          <div class="pr-weekly">
+            <div class="pr-weekly-head">رشد هفتگی</div>
+            <div id="progress-weekly" class="pr-weekly-bars"></div>
+            <div class="pr-weekly-hint">۰ یعنی این هفته؛ هر ستون رشد همان هفته را نشان می‌دهد.</div>
+          </div>
+        </div>
+        <aside class="progress-stats" aria-label="جمع‌بندی">
+          <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-beliefs">۰</span><span class="pr-stat-label">باورها</span></div>
+          <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-reasons">۰</span><span class="pr-stat-label">دلیل‌ها</span></div>
+          <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-tasks">۰</span><span class="pr-stat-label">کارها</span></div>
+          <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-done">۰</span><span class="pr-stat-label">کارهای انجام‌شده</span></div>
+        </aside>
+      </div>
     </div>
   </section>
 
@@ -387,6 +419,7 @@
           <li>در تنظیمات «حرکت نرم» زوم و شتاب رهاکردن دو انگشت را کنترل می‌کند و «انحنای طبیعی خطوط» تعیین می‌کند خطوط خودکار چقدر خمیده باشند.</li>
           <li>گوشهٔ پایین-راست بوم، نقشهٔ کوچک است؛ با دکمه‌اش باز و بسته می‌شود و با زدن یا کشیدن روی نقشه، دوربین نرم به آن نقطه می‌رود. در تنظیمات هم می‌شود روشن یا خاموشش کرد.</li>
           <li>زبانهٔ «امروز» یک باور پیشنهادی با رتبه‌اش، یک کار برای تیک‌زدن، جعبهٔ الهام برای ساختن یادداشت امروز و شمار روزهای پشت‌سرهم تمرین را نشان می‌دهد؛ با «یک باور دیگر نشانم بده» پیشنهاد عوض می‌شود.</li>
+          <li>زبانهٔ «پیشرفت» نمودار خطی رتبهٔ باورها در طول زمان، ستون‌های رشد هفتگی و جمع باورها، دلیل‌ها، کارها و کارهای انجام‌شده را نشان می‌دهد؛ هر بار رتبه‌ای عوض شود یک نقطه ثبت می‌شود و با رسیدن باوری به ۱۰ از ۱۰، جشن نور کوچکی روی نمودار اجرا می‌شود.</li>
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>
           <li>با دکمهٔ ذره‌بین در نوار بالا یا کلید / در باورها، دلیل‌ها و کارها جست‌وجو کن؛ با انتخاب هر نتیجه دوربین نرم به همان گره می‌رود و هاله‌ای دورش می‌تابد.</li>
