@@ -10,6 +10,7 @@ import { createToday } from './today.js';
 import { createProgress } from './progress.js';
 import { createWeekly } from './weekly.js';
 import { createFocus } from './focus.js';
+import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
@@ -832,6 +833,7 @@ function showToolbar(sel) {
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
     addToolbarButton('تمرکز', () => focus.open(sel.id));
     addToolbarButton('کارت تصویری', () => exportBeliefCard(sel.id));
+    addToolbarButton('PDF دفترچه', () => exportBookletPdf());
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
       else openReasonSheet(sel.id);
@@ -1737,7 +1739,24 @@ function exportBeliefCard(beliefId) {
   }).catch(() => toast('ساخت کارت ناموفق بود'));
 }
 
+function exportBookletPdf() {
+  let blob = null;
+  try {
+    blob = buildBookletPdf(themeObj, lights);
+  } catch (err) {
+    console.error(err);
+    blob = null;
+  }
+  if (!blob) { toast('ساخت PDF ناموفق بود'); return; }
+  const name = 'belief-light-booklet-' + fileStamp() + '.pdf';
+  shareOrDownloadImage(blob, name, { title: 'نور باورها', mime: 'application/pdf' }).then((res) => {
+    if (res === 'downloaded') toast('دفترچهٔ PDF ذخیره شد');
+    else if (res === 'failed') toast('ساخت PDF ناموفق بود');
+  }).catch(() => toast('ساخت PDF ناموفق بود'));
+}
+
 $('export-view-image').addEventListener('click', exportCurrentViewImage);
+$('export-pdf-booklet').addEventListener('click', exportBookletPdf);
 
 $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 

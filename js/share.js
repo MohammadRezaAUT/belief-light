@@ -37,7 +37,7 @@ function roundedPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function wrapLines(ctx, text, maxWidth, maxLines) {
+export function wrapLines(ctx, text, maxWidth, maxLines) {
   const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const lines = [];
   let line = '';
@@ -336,12 +336,13 @@ export function isTouchDevice() {
 
 export async function shareOrDownloadImage(blob, filename, meta = {}) {
   if (!blob) return 'failed';
+  const mime = meta.mime || blob.type || 'image/png';
   const touch = isTouchDevice();
   if (touch && typeof File === 'function' && navigator.share) {
     let canShareFiles = false;
     let file = null;
     try {
-      file = new File([blob], filename, { type: 'image/png' });
+      file = new File([blob], filename, { type: mime });
       canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
     } catch (err) {
       canShareFiles = false;
