@@ -740,6 +740,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   min-height: 30px;
 }
 .task-note-toggle.has-note { color: #a8f7dc; border-color: rgba(120, 240, 200, 0.25); }
+.task-repeat {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #7ecbb8;
+  font: 500 11.5px/1 var(--font);
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.task-repeat.active { color: #a8f7dc; border-color: rgba(120, 240, 200, 0.3); background: rgba(120, 240, 200, 0.08); }
 .task-del {
   width: 30px;
   height: 30px;
@@ -1941,6 +1954,8 @@ body {
 .task.done .task-text { color: rgba(var(--th-world-ink), 0.45); text-decoration-color: rgba(var(--th-world-ink), 0.55); }
 .task-note-toggle { color: rgba(var(--th-world-ink), 0.65); }
 .task-note-toggle.has-note { color: rgb(var(--th-world-accent)); border-color: rgba(var(--th-world-accent), 0.25); }
+.task-repeat { color: rgba(var(--th-world-ink), 0.62); }
+.task-repeat.active { color: rgb(var(--th-world-accent)); border-color: rgba(var(--th-world-accent), 0.3); background: rgba(var(--th-world-accent), 0.1); }
 .task-del { border-color: rgba(var(--th-world-accent), 0.14); background: rgba(var(--th-world-ink), 0.05); color: rgba(var(--th-world-ink), 0.75); }
 .task-add-input {
   border-color: rgba(var(--th-world-accent), 0.28);
@@ -2487,10 +2502,25 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
 }
 .td-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 9px;
   font-size: 13px;
   font-weight: 700;
   color: rgb(var(--th-accent2));
+}
+.td-repeat-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--td-col, 255, 198, 120), 0.42);
+  background: rgba(var(--td-col, 255, 198, 120), 0.12);
+  color: rgb(var(--td-col, 255, 198, 120));
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .today-task { border-color: rgba(var(--td-col, 255, 198, 120), 0.22); }
 .td-task-row { display: flex; align-items: flex-start; gap: 10px; }

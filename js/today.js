@@ -3,7 +3,7 @@
 
 import {
   getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
-  addNote, setNoteBody, setNoteCategory, listPracticeDays, markPracticeDay,
+  addNote, setNoteBody, setNoteCategory, listPracticeDays, markPracticeDay, resetDailyTasks,
 } from './store.js';
 
 function dayKeyOf(d) {
@@ -55,7 +55,11 @@ export function createToday({ onToast } = {}) {
     const doc = getDoc();
     return Object.values(doc.tasks)
       .filter((t) => !t.deleted && t.beliefId === beliefId)
-      .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
+      .sort((a, b) => {
+        const repeatDiff = (b.daily ? 1 : 0) - (a.daily ? 1 : 0);
+        if (repeatDiff) return repeatDiff;
+        return ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id));
+      });
   }
 
   function computeStreak() {
@@ -195,6 +199,12 @@ export function createToday({ onToast } = {}) {
     const taskHead = document.createElement('div');
     taskHead.className = 'td-card-head';
     taskHead.textContent = 'یک کار برای امروز';
+    if (nextTask && nextTask.daily) {
+      const mark = document.createElement('span');
+      mark.className = 'td-repeat-mark';
+      mark.textContent = 'تکرار روزانه';
+      taskHead.append(mark);
+    }
     taskCard.append(taskHead);
     if (nextTask) {
       const row = document.createElement('div');
@@ -267,6 +277,7 @@ export function createToday({ onToast } = {}) {
       root.classList.remove('hidden');
       root.setAttribute('aria-hidden', 'false');
       root.scrollTop = 0;
+      resetDailyTasks();
       render();
     },
     deactivate() {

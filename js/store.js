@@ -656,7 +656,8 @@ export function addTask(beliefId, key, text) {
 
   const t = {
     id: uid('t'), beliefId, key: String(key || ''), text: String(text || '').trim(),
-    done: false, note: '', bend: null, x, y, createdAt: now, updatedAt: now, deleted: false,
+    done: false, note: '', bend: null, daily: false, doneOn: '',
+    x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.tasks[t.id] = t;
   changed('task', { pulseBeliefs: [beliefId] });
@@ -667,8 +668,45 @@ export function toggleTask(id) {
   const t = doc.tasks[id];
   if (!isLive(t)) return;
   t.done = !t.done;
+  if (t.done && t.daily) t.doneOn = localDayKey(new Date());
+  else t.doneOn = '';
   t.updatedAt = Date.now();
   changed('task', { pulseBeliefs: [t.beliefId] });
+}
+
+function localDayKey(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
+export function setTaskDaily(id, daily) {
+  const t = doc.tasks[id];
+  if (!isLive(t)) return;
+  const value = !!daily;
+  if (!!t.daily === value) return;
+  t.daily = value;
+  if (value && t.done) t.doneOn = localDayKey(new Date());
+  if (!value) t.doneOn = '';
+  t.updatedAt = Date.now();
+  changed('task');
+}
+
+export function resetDailyTasks() {
+  const today = localDayKey(new Date());
+  const now = Date.now();
+  let any = false;
+  for (const t of Object.values(doc.tasks)) {
+    if (t.deleted || !t.daily) continue;
+    if (!t.done || t.doneOn === today) continue;
+    t.done = false;
+    t.doneOn = '';
+    t.updatedAt = now;
+    any = true;
+  }
+  if (!any) return false;
+  changed('task', { history: false });
+  return true;
 }
 
 export function setTaskText(id, text) {

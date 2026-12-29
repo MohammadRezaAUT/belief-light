@@ -3,7 +3,7 @@
 import {
   FIXED_QUESTIONS, getPrompts, getBelief,
   getInspiration, setInspiration,
-  listTasks, addTask, toggleTask, setTaskText, setTaskNote, deleteTask,
+  listTasks, addTask, toggleTask, setTaskText, setTaskNote, deleteTask, setTaskDaily,
   addPrompt, setPromptText, deletePrompt,
   rankLabel, rankColor, faNum,
 } from './store.js';
@@ -82,6 +82,20 @@ export function createActionWorld() {
     const foot = document.createElement('div');
     foot.className = 'task-foot';
 
+    const repeatBtn = document.createElement('button');
+    repeatBtn.type = 'button';
+    repeatBtn.className = 'task-repeat' + (task.daily ? ' active' : '');
+    repeatBtn.textContent = 'تکرار';
+    repeatBtn.title = 'تکرار روزانه';
+    repeatBtn.setAttribute('aria-pressed', task.daily ? 'true' : 'false');
+    repeatBtn.addEventListener('click', () => {
+      const next = !task.daily;
+      setTaskDaily(task.id, next);
+      task.daily = next;
+      repeatBtn.classList.toggle('active', next);
+      repeatBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    });
+
     const noteToggle = document.createElement('button');
     noteToggle.type = 'button';
     noteToggle.className = 'task-note-toggle' + (task.note && task.note.trim() ? ' has-note' : '');
@@ -98,7 +112,7 @@ export function createActionWorld() {
       li.remove();
       if (onChange) onChange();
     });
-    foot.append(noteToggle, del);
+    foot.append(repeatBtn, noteToggle, del);
 
     const note = document.createElement('textarea');
     note.id = 'note-' + task.id;

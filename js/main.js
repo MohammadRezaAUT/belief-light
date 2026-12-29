@@ -116,6 +116,7 @@ function applyThemeVars(t) {
 
 applyThemeVars(themeObj);
 
+store.resetDailyTasks();
 let lights = store.computeLights();
 let mode = 'beliefs';
 let composerState = null;
@@ -1921,13 +1922,23 @@ window.addEventListener('blur', () => {
   }
 });
 
+function checkDailyReset() {
+  if (!store.resetDailyTasks()) return;
+  actionWorld.refresh();
+  today.refresh();
+  focus.refresh();
+}
+
 window.addEventListener('resize', () => { positionFloating(); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', () => { positionFloating(); });
 }
 window.addEventListener('pagehide', () => { store.flushSave(); });
+window.addEventListener('focus', checkDailyReset);
+setInterval(checkDailyReset, 60 * 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') store.flushSave();
+  else checkDailyReset();
 });
 
 // ---------- start ----------
