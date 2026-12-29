@@ -9,6 +9,7 @@ import { createNotes } from './notes.js';
 import { createToday } from './today.js';
 import { createProgress } from './progress.js';
 import { createWeekly } from './weekly.js';
+import { createFocus } from './focus.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
@@ -146,6 +147,8 @@ const progress = createProgress();
 const weekly = createWeekly({
   onToast(message) { toast(message); },
 });
+
+const focus = createFocus();
 
 const cv = createCanvasView({
   canvas: canvasEl,
@@ -826,6 +829,7 @@ function showToolbar(sel) {
     });
     addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
+    addToolbarButton('تمرکز', () => focus.open(sel.id));
     addToolbarButton('کارت تصویری', () => exportBeliefCard(sel.id));
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
@@ -1361,6 +1365,7 @@ store.subscribe((kind, info) => {
     intentions.setLights(lights);
     today.setLights(lights);
     progress.setLights(lights);
+    focus.setLights(lights);
   }
 
   const sel = cv.getSelection();
@@ -1812,7 +1817,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && !e.altKey && !typing &&
       settingsEl.classList.contains('hidden') &&
       confirmEl.classList.contains('hidden') &&
-      !searchOpen &&
+      !searchOpen && !focus.isOpen() &&
       (mode === 'beliefs' || mode === 'action' || actionWorld.isOpen()) &&
       (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')) {
     e.preventDefault();
@@ -1823,7 +1828,7 @@ window.addEventListener('keydown', (e) => {
     !typing &&
     settingsEl.classList.contains('hidden') &&
     confirmEl.classList.contains('hidden') &&
-    !actionWorld.isOpen() &&
+    !actionWorld.isOpen() && !focus.isOpen() &&
     !e.ctrlKey && !e.metaKey && !e.altKey;
   if (canvasShortcuts) {
     const code = e.code || '';
@@ -1868,6 +1873,7 @@ window.addEventListener('keydown', (e) => {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (mode !== 'beliefs' && mode !== 'action') return;
     if (!confirmEl.classList.contains('hidden')) return;
+    if (focus.isOpen()) return;
     const sel = cv.getSelection();
     if (!sel) return;
     e.preventDefault();
@@ -1885,6 +1891,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
+  if (focus.isOpen()) { focus.close(); return; }
   if (searchOpen) { closeSearch(); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
   if (mode === 'notes' && notes.closeTransient()) return;
@@ -1939,5 +1946,6 @@ actionWorld.setLights(lights);
 intentions.setLights(lights);
 today.setLights(lights);
 progress.setLights(lights);
+focus.setLights(lights);
 updateIntro();
 sync.attach();
