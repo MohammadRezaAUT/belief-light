@@ -8,6 +8,7 @@ import { createIntentions } from './intentions.js';
 import { createNotes } from './notes.js';
 import { createToday } from './today.js';
 import { createProgress } from './progress.js';
+import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
 } from './themes.js';
@@ -799,6 +800,7 @@ function showToolbar(sel) {
     });
     addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
+    addToolbarButton('کارت تصویری', () => exportBeliefCard(sel.id));
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
       else openReasonSheet(sel.id);
@@ -1655,6 +1657,53 @@ $('sync-copy').addEventListener('click', async () => {
   const ok = await copyText(code);
   toast(ok ? 'کپی شد' : 'کپی نشد؛ دستی انتخابش کن');
 });
+
+function fileStamp() {
+  const d = new Date();
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
+function canvasToPngBlob(canvas) {
+  if (!canvas) return null;
+  try {
+    const url = canvas.toDataURL('image/png');
+    if (!url || url.indexOf('data:image/png') !== 0) return null;
+    const bin = atob(url.split(',')[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+  } catch (err) {
+    return null;
+  }
+}
+
+function exportCurrentViewImage() {
+  if (mode !== 'beliefs' && mode !== 'action') setMode('beliefs');
+  const blob = canvasToPngBlob(cv.exportPngCanvas());
+  if (!blob) { toast('ساخت تصویر ناموفق بود'); return; }
+  const name = 'belief-light-view-' + fileStamp() + '.png';
+  shareOrDownloadImage(blob, name, { title: 'نور باورها' }).then((res) => {
+    if (res === 'downloaded') toast('تصویر نمای بوم ذخیره شد');
+    else if (res === 'failed') toast('ساخت تصویر ناموفق بود');
+  }).catch(() => toast('ساخت تصویر ناموفق بود'));
+}
+
+function exportBeliefCard(beliefId) {
+  const belief = store.getBelief(beliefId);
+  if (!belief) { toast('این باور پیدا نشد'); return; }
+  const info = lights.get(beliefId) || null;
+  const blob = canvasToPngBlob(buildBeliefCardCanvas(belief, info, themeObj));
+  if (!blob) { toast('ساخت کارت ناموفق بود'); return; }
+  const name = 'belief-light-card-' + fileStamp() + '.png';
+  shareOrDownloadImage(blob, name, { title: 'نور باورها' }).then((res) => {
+    if (res === 'downloaded') toast('کارت تصویری ذخیره شد');
+    else if (res === 'failed') toast('ساخت کارت ناموفق بود');
+  }).catch(() => toast('ساخت کارت ناموفق بود'));
+}
+
+$('export-view-image').addEventListener('click', exportCurrentViewImage);
 
 $('export-json').addEventListener('click', () => {
   try {

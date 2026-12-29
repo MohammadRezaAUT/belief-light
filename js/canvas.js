@@ -55,7 +55,7 @@ function mixc(a, b, t) {
 }
 
 export function createCanvasView({ canvas, store, hooks }) {
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d');
 
   let cssW = 0, cssH = 0, dpr = 1;
   let lights = new Map();
@@ -2178,6 +2178,36 @@ export function createCanvasView({ canvas, store, hooks }) {
     select(hit);
   }
 
+  // ---------- exporting the current view as a high-resolution image ----------
+
+  function exportPngCanvas(scale) {
+    if (!cssW || !cssH) return null;
+    let s = Number(scale);
+    if (!Number.isFinite(s) || s <= 0) s = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const maxDim = 4096;
+    const side = Math.max(cssW, cssH) * s;
+    if (side > maxDim) s *= maxDim / side;
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(cssW * s));
+    out.height = Math.max(1, Math.round(cssH * s));
+    const octx = out.getContext('2d');
+    if (!octx) return null;
+    const prevCtx = ctx;
+    const prevDpr = dpr;
+    ctx = octx;
+    dpr = s;
+    try {
+      renderNow(performance.now());
+    } catch (err) {
+      console.error(err);
+    } finally {
+      ctx = prevCtx;
+      dpr = prevDpr;
+    }
+    requestRender();
+    return out;
+  }
+
   // ---------- resize & lifecycle ----------
 
   function resize() {
@@ -2245,6 +2275,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       refreshCursor();
     },
     getView() { return { x: view.x, y: view.y, k: view.k }; },
+    exportPngCanvas,
     flyTo,
     zoomStep(factor) { zoomStepBy(factor); },
     zoomTo,
