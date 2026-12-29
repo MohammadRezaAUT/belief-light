@@ -188,6 +188,7 @@
           <div class="pr-kicker">نور در طول زمان</div>
           <h1 id="progress-title" class="pr-title">پیشرفت نور</h1>
         </div>
+        <button id="progress-weekly-btn" class="btn small" type="button">بازبینی هفته</button>
       </header>
       <div class="progress-grid">
         <div class="progress-chart-card" id="progress-chart-card">
@@ -208,6 +209,50 @@
           <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-tasks">۰</span><span class="pr-stat-label">کارها</span></div>
           <div class="pr-stat"><span class="pr-stat-num" id="pr-stat-done">۰</span><span class="pr-stat-label">کارهای انجام‌شده</span></div>
         </aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="weekly" class="weekly hidden" aria-hidden="true" aria-labelledby="weekly-title">
+    <div class="weekly-inner">
+      <header class="weekly-head">
+        <div>
+          <div class="wk-kicker">خلاصهٔ هفتهٔ گذشته</div>
+          <h1 id="weekly-title" class="wk-title">بازبینی هفته</h1>
+        </div>
+        <div id="weekly-range" class="wk-range"></div>
+      </header>
+      <div id="weekly-stats" class="weekly-stats">
+        <div class="wk-stat">
+          <span class="wk-stat-num" id="wk-stat-tasks">۰</span>
+          <span class="wk-stat-label">کارهای تیک‌خورده</span>
+        </div>
+        <div class="wk-stat">
+          <span class="wk-stat-num" id="wk-stat-reasons">۰</span>
+          <span class="wk-stat-label">دلیل‌های تازه</span>
+        </div>
+        <div class="wk-stat">
+          <span class="wk-stat-num" id="wk-stat-notes">۰</span>
+          <span class="wk-stat-label">یادداشت‌های هفته</span>
+        </div>
+        <div class="wk-stat">
+          <span class="wk-stat-num" id="wk-stat-rank">۰</span>
+          <span class="wk-stat-label">تغییر رتبه و نور</span>
+        </div>
+      </div>
+      <div class="weekly-chart-card">
+        <div class="wk-card-head">نمودار هفته</div>
+        <div class="wk-chart-wrap">
+          <canvas id="weekly-chart" aria-label="نمودار کوتاه هفته"></canvas>
+          <div id="weekly-chart-empty" class="wk-chart-empty hidden">در این هفته هنوز تغییری در رتبه‌ها ثبت نشده.</div>
+        </div>
+      </div>
+      <div class="weekly-review-card">
+        <label class="wk-card-head" for="weekly-review-input">بازبینی این هفته</label>
+        <textarea id="weekly-review-input" class="wk-review-input" rows="6" placeholder="این هفته چه چیزی نورش را بیشتر کرد؟ چه کردی که خوب بود و چه چیزی را می‌خواهی هفتهٔ بعد ادامه بدهی…"></textarea>
+        <div class="weekly-review-actions">
+          <button id="weekly-review-save" class="btn primary" type="button">ذخیرهٔ بازبینی</button>
+        </div>
       </div>
     </div>
   </section>
@@ -429,6 +474,7 @@
           <li>زبانهٔ «امروز» یک باور پیشنهادی با رتبه‌اش، یک کار برای تیک‌زدن، جعبهٔ الهام برای ساختن یادداشت امروز و شمار روزهای پشت‌سرهم تمرین را نشان می‌دهد؛ با «یک باور دیگر نشانم بده» پیشنهاد عوض می‌شود.</li>
           <li>زبانهٔ «پیشرفت» نمودار خطی رتبهٔ باورها در طول زمان، ستون‌های رشد هفتگی و جمع باورها، دلیل‌ها، کارها و کارهای انجام‌شده را نشان می‌دهد؛ هر بار رتبه‌ای عوض شود یک نقطه ثبت می‌شود و با رسیدن باوری به ۱۰ از ۱۰، جشن نور کوچکی روی نمودار اجرا می‌شود.</li>
           <li>برای ساختن تصویر، از تنظیمات «ذخیرهٔ تصویر نمای بوم» را بزن یا از نوار ابزار هر باور «کارت تصویری» را انتخاب کن؛ روی گوشی برگهٔ اشتراک‌گذاری باز می‌شود و روی لپ‌تاپ فایل PNG دانلود می‌شود.</li>
+          <li>از بالای زبانهٔ «پیشرفت»، دکمهٔ «بازبینی هفته» صفحهٔ هفتگی را باز می‌کند: خلاصهٔ هفتهٔ گذشته با چهار کارت آمار، نمودار کوتاه هفته و جعبهٔ بازبینی که با «ذخیرهٔ بازبینی» به یادداشت هفته تبدیل می‌شود.</li>
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>
           <li>با دکمهٔ ذره‌بین در نوار بالا یا کلید / در باورها، دلیل‌ها و کارها جست‌وجو کن؛ با انتخاب هر نتیجه دوربین نرم به همان گره می‌رود و هاله‌ای دورش می‌تابد.</li>

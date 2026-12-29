@@ -8,6 +8,7 @@ import { createIntentions } from './intentions.js';
 import { createNotes } from './notes.js';
 import { createToday } from './today.js';
 import { createProgress } from './progress.js';
+import { createWeekly } from './weekly.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
@@ -41,6 +42,7 @@ const intentRoot = $('intentions');
 const notesRoot = $('notes');
 const todayRoot = $('today');
 const progressRoot = $('progress');
+const weeklyRoot = $('weekly');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -141,6 +143,10 @@ const today = createToday({
 
 const progress = createProgress();
 
+const weekly = createWeekly({
+  onToast(message) { toast(message); },
+});
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -238,23 +244,26 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
   const leavingNotes = mode === 'notes';
   const leavingToday = mode === 'today';
   const leavingProgress = mode === 'progress';
+  const leavingWeekly = mode === 'weekly';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
   const enteringProgress = next === 'progress';
+  const enteringWeekly = next === 'weekly';
   mode = next;
 
   syncZoomHudVisibility();
 
+  const tabMode = mode === 'weekly' ? 'progress' : mode;
   for (const b of viewSwitchBtns) {
-    const on = b.dataset.mode === mode;
+    const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   }
@@ -280,6 +289,10 @@ function setMode(next) {
     progress.deactivate();
     progressRoot.setAttribute('aria-hidden', 'true');
   }
+  if (leavingWeekly) {
+    weekly.deactivate();
+    weeklyRoot.setAttribute('aria-hidden', 'true');
+  }
 
   if (enteringToday) {
     hideToolbar();
@@ -300,6 +313,18 @@ function setMode(next) {
     progressRoot.classList.remove('hidden');
     progressRoot.setAttribute('aria-hidden', 'false');
     progress.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringWeekly) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    weeklyRoot.classList.remove('hidden');
+    weeklyRoot.setAttribute('aria-hidden', 'false');
+    weekly.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -733,6 +758,7 @@ function refreshAfterHistory() {
   notes.refresh();
   today.refresh();
   progress.refresh();
+  weekly.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1315,7 +1341,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly');
 }
 
 // ---------- store subscription ----------
@@ -1350,6 +1376,7 @@ store.subscribe((kind, info) => {
     notes.refresh();
     today.refresh();
     progress.refresh();
+    weekly.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -1410,6 +1437,7 @@ function applyThemeState() {
   intentions.setLights(lights);
   today.refresh();
   progress.setLights(lights);
+  weekly.refresh();
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -1704,6 +1732,8 @@ function exportBeliefCard(beliefId) {
 }
 
 $('export-view-image').addEventListener('click', exportCurrentViewImage);
+
+$('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 
 $('export-json').addEventListener('click', () => {
   try {
