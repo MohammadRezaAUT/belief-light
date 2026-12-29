@@ -358,6 +358,62 @@ export function createCanvasView({ canvas, store, hooks }) {
     return TAG_COLOR[tag] || null;
   }
 
+  function hexColor(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return [255, 200, 130];
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function drawBeliefTags(tags, p, R) {
+    const list = Array.isArray(tags) ? tags.filter((t) => t && t.name) : [];
+    if (!list.length) return;
+    const T = ct;
+    ctx.save();
+    ctx.font = '600 10.5px "SF Pro Text", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif';
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const maxW = Math.min(cssW - 24, 280);
+    const h = 20;
+    const gap = 6;
+    const rows = [];
+    let row = [];
+    let rowW = 0;
+    for (const tag of list) {
+      const raw = String(tag.name);
+      const name = raw.length > 14 ? raw.slice(0, 13) + '…' : raw;
+      const w = Math.min(maxW, ctx.measureText(name).width + 16);
+      if (row.length && rowW + gap + w > maxW) {
+        rows.push({ items: row, w: rowW });
+        row = [];
+        rowW = 0;
+      }
+      row.push({ name, w, color: hexColor(tag.color) });
+      rowW += (row.length > 1 ? gap : 0) + w;
+    }
+    if (row.length) rows.push({ items: row, w: rowW });
+    let ty = p.y + R + 16;
+    for (const r of rows) {
+      let x = p.x + r.w / 2;
+      for (const it of r.items) {
+        const cx = x - it.w / 2;
+        roundedRect(cx, ty, it.w, h, h / 2);
+        ctx.fillStyle = rgba(it.color, 0.2);
+        ctx.fill();
+        roundedRect(cx, ty, it.w, h, h / 2);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = rgba(it.color, 0.78);
+        ctx.stroke();
+        ctx.fillStyle = rgba(T.light ? mixc(it.color, [20, 16, 12], 0.35) : mixc(it.color, [255, 255, 255], 0.55), 0.98);
+        ctx.fillText(it.name, cx + it.w / 2, ty + h / 2 + 0.5);
+        x -= it.w + gap;
+      }
+      ty += h + 5;
+    }
+    ctx.restore();
+  }
+
   // ---------- curves ----------
 
   function branchCurve(parent, pr, child, cr, bendOverride) {
@@ -1413,6 +1469,7 @@ export function createCanvasView({ canvas, store, hooks }) {
         ctx.strokeStyle = rgba(T.accent, pulse);
         ctx.stroke();
       }
+      if (Array.isArray(b.tags) && b.tags.length) drawBeliefTags(b.tags, p, R);
     }
     ctx.restore();
   }

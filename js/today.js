@@ -4,7 +4,19 @@
 import {
   getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
   addNote, setNoteBody, setNoteCategory, listPracticeDays, markPracticeDay, resetDailyTasks,
+  listBeliefTags, beliefHasTag,
 } from './store.js';
+
+function hexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return [255, 200, 130];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function hexRgba(hex, a) {
+  const c = hexRgb(hex);
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+}
 
 function dayKeyOf(d) {
   return d.getFullYear() + '-' +
@@ -37,6 +49,15 @@ export function createToday({ onToast } = {}) {
   let cheerTimer = 0;
   let inspireDraft = '';
   let draftDay = '';
+  let activeTag = '';
+
+  function visibleBeliefs() {
+    const all = sortedBeliefs();
+    const tags = listBeliefTags();
+    if (activeTag && !tags.some((t) => t.name === activeTag)) activeTag = '';
+    const list = activeTag ? all.filter((b) => beliefHasTag(b, activeTag)) : all;
+    return list.length ? list : all;
+  }
 
   function sortedBeliefs() {
     return listBeliefs().slice().sort((a, b) =>
@@ -143,7 +164,7 @@ export function createToday({ onToast } = {}) {
     }
     bodyEl.textContent = '';
 
-    const beliefs = sortedBeliefs();
+    const beliefs = visibleBeliefs();
     if (!beliefs.length) {
       bodyEl.style.removeProperty('--td-col');
       const p = document.createElement('p');
@@ -151,6 +172,53 @@ export function createToday({ onToast } = {}) {
       p.textContent = 'هنوز باوری نساخته‌ای؛ از زبانهٔ «باورها» اولین باورت را بساز.';
       bodyEl.append(p);
       return;
+    }
+
+    // colour tag filter
+    const availableTags = listBeliefTags();
+    if (availableTags.length) {
+      const filters = document.createElement('div');
+      filters.className = 'today-filters';
+      filters.setAttribute('role', 'group');
+      filters.setAttribute('aria-label', 'صافی برچسب‌ها');
+      const allChip = document.createElement('button');
+      allChip.type = 'button';
+      allChip.className = 'today-filter' + (!activeTag ? ' active' : '');
+      allChip.textContent = 'همه';
+      allChip.setAttribute('aria-pressed', !activeTag ? 'true' : 'false');
+      allChip.addEventListener('click', () => {
+        if (activeTag) {
+          activeTag = '';
+          suggestionIndex = -1;
+          cheer = null;
+          render();
+        }
+      });
+      filters.append(allChip);
+      for (const tag of availableTags) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'today-filter' + (activeTag === tag.name ? ' active' : '');
+        chip.setAttribute('aria-pressed', activeTag === tag.name ? 'true' : 'false');
+        const dot = document.createElement('span');
+        dot.className = 'today-filter-dot';
+        dot.style.background = tag.color;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = tag.name;
+        chip.append(dot, nameSpan);
+        if (activeTag === tag.name) {
+          chip.style.borderColor = hexRgba(tag.color, 0.7);
+          chip.style.background = hexRgba(tag.color, 0.16);
+        }
+        chip.addEventListener('click', () => {
+          activeTag = activeTag === tag.name ? '' : tag.name;
+          suggestionIndex = -1;
+          cheer = null;
+          render();
+        });
+        filters.append(chip);
+      }
+      bodyEl.append(filters);
     }
 
     ensureSuggestion(beliefs.length);
@@ -176,6 +244,25 @@ export function createToday({ onToast } = {}) {
     rankChip.style.color = rgbCss(col);
     rankChip.style.borderColor = rgbaCss(col, 0.45);
     beliefCard.append(label, text, rankChip);
+    if (Array.isArray(belief.tags) && belief.tags.length) {
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'today-tags';
+      for (const tag of belief.tags) {
+        if (!tag || !tag.name) continue;
+        const pill = document.createElement('span');
+        pill.className = 'today-tag';
+        pill.style.borderColor = hexRgba(tag.color, 0.6);
+        pill.style.background = hexRgba(tag.color, 0.16);
+        const dot = document.createElement('span');
+        dot.className = 'today-tag-dot';
+        dot.style.background = tag.color;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = tag.name;
+        pill.append(dot, nameSpan);
+        tagsRow.append(pill);
+      }
+      if (tagsRow.childNodes.length) beliefCard.append(tagsRow);
+    }
     bodyEl.append(beliefCard);
 
     const another = document.createElement('button');
@@ -183,7 +270,7 @@ export function createToday({ onToast } = {}) {
     another.className = 'btn small today-another';
     another.textContent = 'یک باور دیگر نشانم بده';
     another.addEventListener('click', () => {
-      const list = sortedBeliefs();
+      const list = visibleBeliefs();
       if (!list.length) return;
       suggestionIndex = ((suggestionIndex < 0 ? 0 : suggestionIndex) + 1) % list.length;
       cheer = null;

@@ -104,6 +104,7 @@
         <input id="search-input" type="search" placeholder="جست‌وجو در باورها، دلیل‌ها و کارها…" aria-label="جست‌وجو" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <button id="search-close" class="btn small" type="button">بستن</button>
       </div>
+      <div id="search-tags" class="search-tags hidden" role="group" aria-label="صافی برچسب"></div>
       <div id="search-results" class="search-results"></div>
     </div>
   </div>
@@ -391,6 +392,23 @@
     </div>
   </div>
 
+  <div id="belief-tag-dialog" class="confirm hidden" role="dialog" aria-modal="true" aria-labelledby="belief-tag-title">
+    <div class="confirm-box tag-dialog-box">
+      <p id="belief-tag-title" class="letter-dialog-title">برچسب‌های رنگی این باور</p>
+      <p class="hint">چند برچسب رنگی می‌توانی به این باور بدهی؛ روی بوم و صفحهٔ امروز دیده می‌شوند و در جست‌وجو و صفحهٔ امروز می‌شود با آن‌ها صافی کرد.</p>
+      <div id="belief-tag-list" class="belief-tag-list"></div>
+      <label class="field belief-tag-field">
+        <span>برچسب تازه</span>
+        <input id="belief-tag-input" type="text" maxlength="24" dir="rtl" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="مثلاً: کار، خانواده، آرامش">
+      </label>
+      <div id="belief-tag-colors" class="belief-tag-colors" role="group" aria-label="رنگ برچسب"></div>
+      <div class="confirm-actions">
+        <button id="belief-tag-add" class="btn primary" type="button">افزودن برچسب</button>
+        <button id="belief-tag-close" class="btn" type="button">بستن</button>
+      </div>
+    </div>
+  </div>
+
   <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet-panel">
       <div class="sheet-head">
@@ -545,6 +563,7 @@
           <li>از بالای زبانهٔ «پیشرفت»، دکمهٔ «بازبینی هفته» صفحهٔ هفتگی را باز می‌کند: خلاصهٔ هفتهٔ گذشته با چهار کارت آمار، نمودار کوتاه هفته و جعبهٔ بازبینی که با «ذخیرهٔ بازبینی» به یادداشت هفته تبدیل می‌شود.</li>
           <li>دکمهٔ «بازپخش سفر» در بالای زبانهٔ «پیشرفت»، تاریخچهٔ نور را از اولین نقطه تا امروز مثل انیمیشن پخش می‌کند: خط نور جلو می‌رود، تاریخ شمسی و رتبهٔ همان لحظه بالای نمودار می‌آید و با رسیدن باوری به ۱۰ از ۱۰ جشن نور کوتاه اجرا می‌شود.</li>
           <li>با دکمهٔ «بایگانی» در نوار ابزار هر باور، آن باور از بوم، صفحهٔ امروز و دفترچه بیرون می‌رود و در «قفسهٔ بایگانی» (از تنظیمات) می‌ماند تا هر وقت خواستی «برگرداندن» را بزنی.</li>
+          <li>با دکمهٔ «برچسب‌ها» در نوار ابزار هر باور می‌شود چند برچسب رنگی به آن داد؛ برچسب‌ها روی باور در بوم و صفحهٔ امروز دیده می‌شوند و در جست‌وجو و صفحهٔ امروز می‌شود با آن‌ها صافی کرد.</li>
           <li>از نوار ابزار هر باور «تمرکز» را بزن تا همان باور بزرگ و درخشان با طیف رنگی، مهم‌ترین دلیل‌ها و کارهای انجام‌نشده‌اش تمام‌صفحه نشان داده شود؛ با Esc یا «بازگشت» ببندش.</li>
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>

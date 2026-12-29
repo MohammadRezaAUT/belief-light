@@ -3219,3 +3219,127 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   .ar-title { font-size: 20px; }
   .archive-inner { padding-left: 12px; padding-right: 12px; }
 }
+
+/* ---------- coloured tags for beliefs ---------- */
+
+.search-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.search-tags.hidden { display: none !important; }
+.search-tag {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--th-border), 0.14);
+  background: rgba(var(--th-ink), 0.05);
+  color: rgba(var(--th-ink), 0.78);
+  font: 600 11.5px/1 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.search-tag.active {
+  color: rgb(var(--th-accent2));
+  border-color: rgba(var(--th-accent), 0.5);
+  background: rgba(var(--th-accent), 0.14);
+}
+.search-tag-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+
+.today-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.today-filter {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--th-border), 0.14);
+  background: rgba(var(--th-panel), 0.65);
+  color: rgba(var(--th-ink), 0.78);
+  font: 600 11.5px/1 var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.today-filter.active {
+  color: rgb(var(--th-accent2));
+  border-color: rgba(var(--th-accent), 0.55);
+  background: rgba(var(--th-accent), 0.16);
+}
+.today-filter-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.today-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.today-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--th-border), 0.2);
+  color: rgb(var(--th-ink));
+  font-size: 11px;
+  font-weight: 600;
+}
+.today-tag-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+
+.tag-dialog-box { max-width: 420px; }
+.belief-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+  min-height: 24px;
+}
+.belief-tag-empty { margin: 0; font-size: 12px; color: rgba(var(--th-ink), 0.55); }
+.belief-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--th-border), 0.2);
+  color: rgb(var(--th-ink));
+  font-size: 12px;
+}
+.belief-tag-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.belief-tag-remove {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: rgba(var(--th-ink), 0.1);
+  color: rgb(var(--th-ink));
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+.belief-tag-field { margin-bottom: 8px; }
+.belief-tag-colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.belief-tag-color {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(var(--th-border), 0.2);
+}
+.belief-tag-color.active {
+  border-color: rgb(var(--th-ink));
+  box-shadow: 0 0 0 2px rgba(var(--th-ink), 0.25);
+}

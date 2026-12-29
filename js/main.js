@@ -61,10 +61,17 @@ const zoomSelBtn = $('zoom-selection');
 const searchEl = $('search');
 const searchInput = $('search-input');
 const searchResultsEl = $('search-results');
+const searchTagsEl = $('search-tags');
 const searchCloseBtn = $('search-close');
 const btnSearch = $('btn-search');
 const btnUndo = $('btn-undo');
 const btnRedo = $('btn-redo');
+const beliefTagDialogEl = $('belief-tag-dialog');
+const beliefTagListEl = $('belief-tag-list');
+const beliefTagInputEl = $('belief-tag-input');
+const beliefTagColorsEl = $('belief-tag-colors');
+const beliefTagAddBtn = $('belief-tag-add');
+const beliefTagCloseBtn = $('belief-tag-close');
 const minimapEl = $('minimap');
 const minimapPanelEl = $('minimap-panel');
 const minimapCanvas = $('minimap-canvas');
@@ -129,6 +136,8 @@ let toastTimer = 0;
 let readerId = null;
 let tagPickerId = null;
 let sheetBeliefId = null;
+let beliefTagDialogId = null;
+let beliefTagColor = store.BELIEF_TAG_COLORS[0];
 let cvReady = false;
 
 const actionWorld = createActionWorld();
@@ -286,6 +295,7 @@ function setMode(next) {
 
   closeReader(false);
   closeTagPicker();
+  closeBeliefTagDialog();
   closeReasonSheet();
   if (composerState) closeComposer(false);
 
@@ -672,7 +682,15 @@ if (minimapCanvas) {
 // ---------- search in the canvas ----------
 
 let searchOpen = false;
+let searchTag = '';
 const SEARCH_KIND_LABEL = { belief: 'باور', reason: 'دلیل', task: 'کار' };
+
+function hexToRgba(hex, a) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return `rgba(255, 200, 130, ${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
 
 function normalizeSearchText(s) {
   return String(s || '').toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
@@ -680,20 +698,22 @@ function normalizeSearchText(s) {
 
 function collectSearchResults(query) {
   const q = normalizeSearchText(query);
-  if (!q) return [];
+  const tag = searchTag;
+  if (!q && !tag) return [];
   const doc = store.getDoc();
   const out = [];
+  const matchTag = (b) => !tag || (Array.isArray(b.tags) && b.tags.some((t) => t && t.name === tag));
   for (const b of Object.values(doc.beliefs)) {
     if (b.deleted || b.archived || !b.text) continue;
-    if (normalizeSearchText(b.text).includes(q)) {
-      out.push({ kind: 'belief', id: b.id, text: b.text, beliefText: '' });
-    }
+    if (!matchTag(b)) continue;
+    if (q && !normalizeSearchText(b.text).includes(q)) continue;
+    out.push({ kind: 'belief', id: b.id, text: b.text, beliefText: '' });
   }
   for (const r of Object.values(doc.reasons)) {
     if (r.deleted || !r.text) continue;
-    if (!normalizeSearchText(r.text).includes(q)) continue;
+    if (q && !normalizeSearchText(r.text).includes(q)) continue;
     const b = doc.beliefs[r.beliefId];
-    if (!b || b.deleted || b.archived) continue;
+    if (!b || b.deleted || b.archived || !matchTag(b)) continue;
     out.push({
       kind: 'reason', id: r.id, text: r.text,
       beliefText: b ? b.text : '',
@@ -701,9 +721,9 @@ function collectSearchResults(query) {
   }
   for (const t of Object.values(doc.tasks)) {
     if (t.deleted || !t.text) continue;
-    if (!normalizeSearchText(t.text).includes(q)) continue;
+    if (q && !normalizeSearchText(t.text).includes(q)) continue;
     const b = doc.beliefs[t.beliefId];
-    if (!b || b.deleted || b.archived) continue;
+    if (!b || b.deleted || b.archived || !matchTag(b)) continue;
     out.push({
       kind: 'task', id: t.id, text: t.text,
       beliefText: b ? b.text : '',
@@ -712,9 +732,58 @@ function collectSearchResults(query) {
   return out.slice(0, 80);
 }
 
+function renderSearchTagChips() {
+  if (!searchTagsEl) return;
+  searchTagsEl.textContent = '';
+  const tags = store.listBeliefTags();
+  if (!tags.length) {
+    searchTagsEl.classList.add('hidden');
+    return;
+  }
+  searchTagsEl.classList.remove('hidden');
+  const makeChip = (label, tag, active) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'search-tag' + (active ? ' active' : '');
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (tag) {
+      const dot = document.createElement('span');
+      dot.className = 'search-tag-dot';
+      dot.style.background = tag.color;
+      b.append(dot);
+      if (active) {
+        b.style.borderColor = hexToRgba(tag.color, 0.7);
+        b.style.background = hexToRgba(tag.color, 0.16);
+      }
+    }
+    const labelEl = document.createElement('span');
+    labelEl.textContent = label;
+    b.append(labelEl);
+    return b;
+  };
+  const allChip = makeChip('همه', null, !searchTag);
+  allChip.addEventListener('click', () => {
+    if (!searchTag) return;
+    searchTag = '';
+    renderSearchTagChips();
+    renderSearchResults();
+  });
+  searchTagsEl.append(allChip);
+  for (const tag of tags) {
+    const chip = makeChip(tag.name, tag, searchTag === tag.name);
+    chip.addEventListener('click', () => {
+      searchTag = searchTag === tag.name ? '' : tag.name;
+      renderSearchTagChips();
+      renderSearchResults();
+    });
+    searchTagsEl.append(chip);
+  }
+}
+
 function renderSearchResults() {
   searchResultsEl.textContent = '';
-  if (!normalizeSearchText(searchInput.value)) {
+  const rawQuery = normalizeSearchText(searchInput.value);
+  if (!rawQuery && !searchTag) {
     const p = document.createElement('p');
     p.className = 'search-empty';
     p.textContent = 'چیزی بنویس تا در باورها، دلیل‌ها و کارها بگردم.';
@@ -725,7 +794,7 @@ function renderSearchResults() {
   if (!results.length) {
     const p = document.createElement('p');
     p.className = 'search-empty';
-    p.textContent = 'چیزی با این نوشته پیدا نشد.';
+    p.textContent = searchTag && !rawQuery ? 'چیزی با این برچسب پیدا نشد.' : 'چیزی با این نوشته پیدا نشد.';
     searchResultsEl.append(p);
     return;
   }
@@ -757,7 +826,9 @@ function renderSearchResults() {
 function openSearch() {
   if (searchOpen) return;
   searchOpen = true;
+  searchTag = '';
   searchInput.value = '';
+  renderSearchTagChips();
   renderSearchResults();
   searchEl.classList.remove('hidden');
   searchEl.setAttribute('aria-hidden', 'false');
@@ -767,6 +838,11 @@ function openSearch() {
 function closeSearch() {
   if (!searchOpen) return;
   searchOpen = false;
+  searchTag = '';
+  if (searchTagsEl) {
+    searchTagsEl.textContent = '';
+    searchTagsEl.classList.add('hidden');
+  }
   searchEl.classList.add('hidden');
   searchEl.setAttribute('aria-hidden', 'true');
   searchResultsEl.textContent = '';
@@ -877,6 +953,7 @@ function showToolbar(sel) {
     addToolbarButton('کارت تصویری', () => exportBeliefCard(sel.id));
     addToolbarButton('PDF دفترچه', () => exportBookletPdf());
     addToolbarButton('بایگانی', () => archiveBeliefFromToolbar(sel.id));
+    addToolbarButton('برچسب‌ها', () => openBeliefTagDialog(sel.id));
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
       else openReasonSheet(sel.id);
@@ -995,6 +1072,113 @@ function positionTagPicker() {
   const x = Math.min(Math.max(anchor.x, half + 8), Math.max(half + 8, W - half - 8));
   tagPickerEl.style.left = x + 'px';
   tagPickerEl.style.top = Math.max(top, pr.height + 60) + 'px';
+}
+
+// ---------- belief tags dialog ----------
+
+function renderBeliefTagDialog() {
+  if (!beliefTagDialogId) return;
+  const belief = store.getBelief(beliefTagDialogId);
+  if (!belief) { closeBeliefTagDialog(); return; }
+  beliefTagListEl.textContent = '';
+  const tags = Array.isArray(belief.tags) ? belief.tags : [];
+  if (!tags.length) {
+    const p = document.createElement('p');
+    p.className = 'belief-tag-empty';
+    p.textContent = 'هنوز برچسبی برای این باور نگذاشته‌ای.';
+    beliefTagListEl.append(p);
+  } else {
+    for (const tag of tags) {
+      if (!tag || !tag.name) continue;
+      const chip = document.createElement('span');
+      chip.className = 'belief-tag-chip';
+      chip.style.borderColor = hexToRgba(tag.color, 0.65);
+      chip.style.background = hexToRgba(tag.color, 0.14);
+      const dot = document.createElement('span');
+      dot.className = 'belief-tag-dot';
+      dot.style.background = tag.color;
+      const label = document.createElement('span');
+      label.textContent = tag.name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'belief-tag-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', 'حذف برچسب ' + tag.name);
+      remove.addEventListener('click', () => {
+        store.removeBeliefTag(belief.id, tag.name);
+        renderBeliefTagDialog();
+        const sel = cv.getSelection();
+        if (sel) showToolbar(sel);
+      });
+      chip.append(dot, label, remove);
+      beliefTagListEl.append(chip);
+    }
+  }
+  beliefTagColorsEl.textContent = '';
+  for (const col of store.BELIEF_TAG_COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'belief-tag-color' + (col === beliefTagColor ? ' active' : '');
+    b.style.background = col;
+    b.setAttribute('aria-label', 'رنگ برچسب ' + col);
+    b.setAttribute('aria-pressed', col === beliefTagColor ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      beliefTagColor = col;
+      renderBeliefTagDialog();
+    });
+    beliefTagColorsEl.append(b);
+  }
+}
+
+function openBeliefTagDialog(beliefId) {
+  const belief = store.getBelief(beliefId);
+  if (!belief) return;
+  beliefTagDialogId = beliefId;
+  beliefTagColor = store.BELIEF_TAG_COLORS[0];
+  if (beliefTagInputEl) beliefTagInputEl.value = '';
+  renderBeliefTagDialog();
+  beliefTagDialogEl.classList.remove('hidden');
+}
+
+function closeBeliefTagDialog() {
+  if (!beliefTagDialogId) return;
+  beliefTagDialogId = null;
+  beliefTagDialogEl.classList.add('hidden');
+}
+
+function submitBeliefTag() {
+  if (!beliefTagDialogId) return;
+  const name = (beliefTagInputEl.value || '').trim();
+  if (!name) {
+    toast('اول نام برچسب را بنویس');
+    try { beliefTagInputEl.focus(); } catch (err) { /* ignore */ }
+    return;
+  }
+  const tag = store.addBeliefTag(beliefTagDialogId, name, beliefTagColor);
+  if (!tag) {
+    toast('برچسب اضافه نشد');
+    return;
+  }
+  beliefTagInputEl.value = '';
+  renderBeliefTagDialog();
+  const sel = cv.getSelection();
+  if (sel) showToolbar(sel);
+}
+
+if (beliefTagAddBtn) beliefTagAddBtn.addEventListener('click', submitBeliefTag);
+if (beliefTagInputEl) {
+  beliefTagInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      submitBeliefTag();
+    }
+  });
+}
+if (beliefTagCloseBtn) beliefTagCloseBtn.addEventListener('click', closeBeliefTagDialog);
+if (beliefTagDialogEl) {
+  beliefTagDialogEl.addEventListener('click', (e) => {
+    if (e.target === beliefTagDialogEl) closeBeliefTagDialog();
+  });
 }
 
 // ---------- full text reader ----------
@@ -1422,6 +1606,10 @@ store.subscribe((kind, info) => {
     cv.clearSelection();
   } else if (sel && kind === 'task' && !actionWorld.isOpen()) {
     showToolbar(sel);
+  }
+  if (beliefTagDialogId) {
+    const tagged = store.getBelief(beliefTagDialogId);
+    if (!tagged || tagged.archived) closeBeliefTagDialog();
   }
 
   if (kind === 'merged') {
@@ -1989,6 +2177,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
+  if (beliefTagDialogId) { closeBeliefTagDialog(); return; }
   if (journey.isOpen()) { journey.close(); return; }
   if (focus.isOpen()) { focus.close(); return; }
   if (searchOpen) { closeSearch(); return; }

@@ -18,6 +18,11 @@ export const REASON_TAGS = [
   { id: 'shohud', label: 'شهود' },
 ];
 
+export const BELIEF_TAG_COLORS = [
+  '#ff8a7a', '#ffb86b', '#ffe07a', '#9be08a', '#6fe0c0',
+  '#7cc7ff', '#9aa8ff', '#c79bff', '#ff9bd2', '#b9c2d0',
+];
+
 // طيف نور: از سرخِ کم‌فرکانس تا بنفشِ روشنِ پرفرکانس
 export const SPECTRUM = [
   [255, 92, 60],
@@ -369,7 +374,7 @@ export function getEntity(kind, id) {
 export function createBelief(text, x, y) {
   const now = Date.now();
   const b = {
-    id: uid('b'), text: text.trim(), x, y,
+    id: uid('b'), text: text.trim(), x, y, tags: [],
     archived: false, archivedAt: 0, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.beliefs[b.id] = b;
@@ -409,6 +414,60 @@ export function setReasonTag(id, tag) {
   r.tag = valid;
   r.updatedAt = Date.now();
   changed('change');
+}
+
+// ---------- coloured tags on beliefs ----------
+
+export function listBeliefTags() {
+  const map = new Map();
+  for (const b of listBeliefs()) {
+    if (!Array.isArray(b.tags)) continue;
+    for (const t of b.tags) {
+      if (!t || !t.name || map.has(t.name)) continue;
+      const color = /^#[0-9a-fA-F]{6}$/.test(String(t.color || '')) ? String(t.color).toLowerCase() : BELIEF_TAG_COLORS[0];
+      map.set(t.name, { name: t.name, color });
+    }
+  }
+  return [...map.values()];
+}
+
+export function beliefHasTag(belief, name) {
+  if (!belief || !name || !Array.isArray(belief.tags)) return false;
+  return belief.tags.some((t) => t && t.name === name);
+}
+
+export function addBeliefTag(id, name, color) {
+  const b = doc.beliefs[id];
+  if (!isLive(b)) return null;
+  const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (!clean) return null;
+  const col = /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? String(color).toLowerCase() : BELIEF_TAG_COLORS[0];
+  if (!Array.isArray(b.tags)) b.tags = [];
+  const existing = b.tags.find((t) => t && t.name.toLowerCase() === clean.toLowerCase());
+  if (existing) {
+    if (existing.color === col) return existing;
+    existing.color = col;
+    b.updatedAt = Date.now();
+    changed('change');
+    return existing;
+  }
+  if (b.tags.length >= 12) return null;
+  const tag = { name: clean, color: col };
+  b.tags.push(tag);
+  b.updatedAt = Date.now();
+  changed('change');
+  return tag;
+}
+
+export function removeBeliefTag(id, name) {
+  const b = doc.beliefs[id];
+  if (!isLive(b) || !Array.isArray(b.tags)) return false;
+  const before = b.tags.length;
+  b.tags = b.tags.filter((t) => !(t && t.name === name));
+  if (b.tags.length === before) return false;
+  b.updatedAt = Date.now();
+  changed('change');
+  return true;
 }
 
 export function setReasonBrief(id, brief) {
