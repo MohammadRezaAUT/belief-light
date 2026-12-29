@@ -1102,10 +1102,13 @@ export function listRankHistory() {
 function recordRankHistory(lights) {
   const parts = [];
   let sum = 0;
+  let tenCount = 0;
   for (const [id, info] of lights) {
-    const r = Math.round((Number(info.rank) || 0) * 1000) / 1000;
+    const rawRank = Number(info.rank) || 0;
+    const r = Math.round(rawRank * 1000) / 1000;
     parts.push(id + ':' + r);
     sum += r;
+    if (Math.round(rawRank) >= 10) tenCount++;
   }
   parts.sort();
   const signature = signatureHash(parts.length + '|' + parts.join(','));
@@ -1120,7 +1123,7 @@ function recordRankHistory(lights) {
   const now = Date.now();
   const id = uid('h');
   doc.rankHistory[id] = {
-    id, t: now, avg: sum / parts.length, total: sum, beliefs: parts.length,
+    id, t: now, avg: sum / parts.length, total: sum, beliefs: parts.length, ten: tenCount,
     sig: signature, createdAt: now, updatedAt: now, deleted: false,
   };
   const live = Object.values(doc.rankHistory)

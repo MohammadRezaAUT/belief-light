@@ -188,7 +188,10 @@
           <div class="pr-kicker">نور در طول زمان</div>
           <h1 id="progress-title" class="pr-title">پیشرفت نور</h1>
         </div>
-        <button id="progress-weekly-btn" class="btn small" type="button">بازبینی هفته</button>
+        <div class="progress-head-actions">
+          <button id="progress-journey-btn" class="btn small" type="button">بازپخش سفر</button>
+          <button id="progress-weekly-btn" class="btn small" type="button">بازبینی هفته</button>
+        </div>
       </header>
       <div class="progress-grid">
         <div class="progress-chart-card" id="progress-chart-card">
@@ -302,6 +305,27 @@
         <div id="notes-list" class="notes-list"></div>
       </div>
       <div id="note-editor" class="note-editor hidden"></div>
+    </div>
+  </section>
+
+  <section id="journey" class="journey hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="journey-title">
+    <div class="journey-top">
+      <div id="journey-title" class="journey-kicker">سفر نور</div>
+      <button id="journey-close" class="btn small journey-close" type="button">بازگشت</button>
+    </div>
+    <div class="journey-body">
+      <div class="journey-headline">
+        <div id="journey-date" class="journey-date">—</div>
+        <div id="journey-rank" class="journey-rank">—</div>
+      </div>
+      <div class="journey-chart-wrap">
+        <canvas id="journey-chart" aria-label="بازپخش نمودار رتبه‌ها"></canvas>
+        <div id="journey-empty" class="journey-empty hidden">هنوز نقطه‌ای در تاریخچهٔ نور نیست؛ با افزودن دلیل یا تیک‌زدن کارها، سفر نور شروع می‌شود.</div>
+      </div>
+      <div class="journey-controls">
+        <button id="journey-play" class="btn primary journey-play" type="button">پخش</button>
+        <input id="journey-timeline" class="journey-timeline" type="range" min="0" max="1000" value="0" step="1" aria-label="نوار زمان سفر نور">
+      </div>
     </div>
   </section>
 
@@ -499,6 +523,7 @@
           <li>برای ساختن تصویر، از تنظیمات «ذخیرهٔ تصویر نمای بوم» را بزن یا از نوار ابزار هر باور «کارت تصویری» را انتخاب کن؛ روی گوشی برگهٔ اشتراک‌گذاری باز می‌شود و روی لپ‌تاپ فایل PNG دانلود می‌شود.</li>
           <li>برای دفترچهٔ کامل، از تنظیمات «خروجی PDF دفترچهٔ باور» را بزن یا از نوار ابزار هر باور «PDF دفترچه» را انتخاب کن؛ یک PDF چندصفحه‌ای با جلد، صفحهٔ هر باور و فهرست کارهای انجام‌شده ساخته می‌شود.</li>
           <li>از بالای زبانهٔ «پیشرفت»، دکمهٔ «بازبینی هفته» صفحهٔ هفتگی را باز می‌کند: خلاصهٔ هفتهٔ گذشته با چهار کارت آمار، نمودار کوتاه هفته و جعبهٔ بازبینی که با «ذخیرهٔ بازبینی» به یادداشت هفته تبدیل می‌شود.</li>
+          <li>دکمهٔ «بازپخش سفر» در بالای زبانهٔ «پیشرفت»، تاریخچهٔ نور را از اولین نقطه تا امروز مثل انیمیشن پخش می‌کند: خط نور جلو می‌رود، تاریخ شمسی و رتبهٔ همان لحظه بالای نمودار می‌آید و با رسیدن باوری به ۱۰ از ۱۰ جشن نور کوتاه اجرا می‌شود.</li>
           <li>از نوار ابزار هر باور «تمرکز» را بزن تا همان باور بزرگ و درخشان با طیف رنگی، مهم‌ترین دلیل‌ها و کارهای انجام‌نشده‌اش تمام‌صفحه نشان داده شود؛ با Esc یا «بازگشت» ببندش.</li>
           <li>با انتخاب باور، در نوار ابزارش «همهٔ دلیل‌ها» را بزن تا کارت‌های دلیل‌هایش پایین صفحه باز شود؛ روی هر کارت بزن تا متن کاملش را ببینی.</li>
           <li>روی لپ‌تاپ با Delete یا Backspace گره یا اتصالِ انتخاب‌شده را حذف کن؛ در تنظیمات هم «وسط باورها» و «زوم ۱۰۰٪» برای گم‌نشدن در بوم بی‌نهایت هست.</li>

@@ -10,6 +10,7 @@ import { createToday } from './today.js';
 import { createProgress } from './progress.js';
 import { createWeekly } from './weekly.js';
 import { createFocus } from './focus.js';
+import { createJourney } from './journey.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -151,6 +152,8 @@ const weekly = createWeekly({
 });
 
 const focus = createFocus();
+
+const journey = createJourney();
 
 const cv = createCanvasView({
   canvas: canvasEl,
@@ -1385,6 +1388,7 @@ store.subscribe((kind, info) => {
     today.refresh();
     progress.refresh();
     weekly.refresh();
+    journey.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -1759,6 +1763,7 @@ $('export-view-image').addEventListener('click', exportCurrentViewImage);
 $('export-pdf-booklet').addEventListener('click', exportBookletPdf);
 
 $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
+$('progress-journey-btn').addEventListener('click', () => journey.open());
 
 $('export-json').addEventListener('click', () => {
   try {
@@ -1911,6 +1916,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
+  if (journey.isOpen()) { journey.close(); return; }
   if (focus.isOpen()) { focus.close(); return; }
   if (searchOpen) { closeSearch(); return; }
   if (!settingsEl.classList.contains('hidden')) { closeSettings(); return; }
