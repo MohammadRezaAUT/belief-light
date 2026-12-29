@@ -411,7 +411,7 @@ export function buildBookletPdf(theme, lightsMap) {
     const beliefs = new Map();
     for (const b of listBeliefs()) beliefs.set(b.id, b);
     const doneTasks = Object.values(doc.tasks)
-      .filter((t) => !t.deleted && t.done)
+      .filter((t) => !t.deleted && t.done && beliefs.has(t.beliefId))
       .sort((a, b) => {
         const ba = beliefs.get(a.beliefId);
         const bb = beliefs.get(b.beliefId);

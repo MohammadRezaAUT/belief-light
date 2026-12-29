@@ -300,7 +300,13 @@ function changed(kind, info) {
 export function isLive(e) { return !!e && !e.deleted; }
 
 export function listBeliefs() {
-  return Object.values(doc.beliefs).filter(isLive);
+  return Object.values(doc.beliefs).filter((b) => isLive(b) && !b.archived);
+}
+
+export function listArchivedBeliefs() {
+  return Object.values(doc.beliefs)
+    .filter((b) => isLive(b) && b.archived)
+    .sort((a, b) => ((b.archivedAt || 0) - (a.archivedAt || 0)) || ((b.createdAt || 0) - (a.createdAt || 0)));
 }
 
 export function listReasons(beliefId) {
@@ -362,10 +368,26 @@ export function getEntity(kind, id) {
 
 export function createBelief(text, x, y) {
   const now = Date.now();
-  const b = { id: uid('b'), text: text.trim(), x, y, createdAt: now, updatedAt: now, deleted: false };
+  const b = {
+    id: uid('b'), text: text.trim(), x, y,
+    archived: false, archivedAt: 0, createdAt: now, updatedAt: now, deleted: false,
+  };
   doc.beliefs[b.id] = b;
   changed('change', { pulseBeliefs: [b.id] });
   return b;
+}
+
+export function archiveBelief(id, archived = true) {
+  const b = doc.beliefs[id];
+  if (!isLive(b)) return false;
+  const value = !!archived;
+  if (!!b.archived === value) return false;
+  const now = Date.now();
+  b.archived = value;
+  b.archivedAt = value ? now : 0;
+  b.updatedAt = now;
+  changed('change', value ? undefined : { pulseBeliefs: [id] });
+  return true;
 }
 
 export function setText(kind, id, text) {

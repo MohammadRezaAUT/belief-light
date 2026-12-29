@@ -248,12 +248,25 @@ export function createCanvasView({ canvas, store, hooks }) {
     return kind === 'task';
   }
 
+  function isArchivedBeliefId(id) {
+    const doc = store.getDoc();
+    const b = doc.beliefs[id];
+    return !!(b && b.archived);
+  }
+
+  function nodeArchived(kind, entity) {
+    if (!entity) return false;
+    if (kind === 'belief') return !!entity.archived;
+    return isArchivedBeliefId(entity.beliefId);
+  }
+
   function linkEnds(l) {
     const ka = store.nodeKind(l.a), kb = store.nodeKind(l.b);
     if (!ka || !kb) return null;
     if (!isKindInMode(ka) || !isKindInMode(kb)) return null;
     const ea = store.getEntity(ka, l.a), eb = store.getEntity(kb, l.b);
     if (!ea || !eb) return null;
+    if (nodeArchived(ka, ea) || nodeArchived(kb, eb)) return null;
     return { ea, eb, ka, kb };
   }
 
@@ -786,6 +799,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
@@ -797,6 +811,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     } else {
       for (const t of Object.values(doc.tasks)) {
         if (t.deleted) continue;
+        if (isArchivedBeliefId(t.beliefId)) continue;
         const info = lights.get(t.beliefId);
         if (!info) continue;
         const rw = taskRadiusFor(info, t);
@@ -808,7 +823,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     }
 
     for (const b of Object.values(doc.beliefs)) {
-      if (b.deleted) continue;
+      if (b.deleted || b.archived) continue;
       const info = lights.get(b.id);
       const rr = beliefLayout(info, b).R * beliefEff();
       const p = worldToScreen(b.x, b.y);
@@ -841,6 +856,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
@@ -876,6 +892,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     } else {
       for (const t of Object.values(doc.tasks)) {
         if (t.deleted) continue;
+        if (isArchivedBeliefId(t.beliefId)) continue;
         const info = lights.get(t.beliefId);
         if (!info) continue;
         const rw = taskRadiusFor(info, t);
@@ -963,7 +980,7 @@ export function createCanvasView({ canvas, store, hooks }) {
 
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
-      if (!b || b.deleted) continue;
+      if (!b || b.deleted || b.archived) continue;
       const look = looks.get(bid);
       const eff = look.eff;
       const info = lights.get(bid);
@@ -990,6 +1007,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
@@ -1014,6 +1032,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       }
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted || !r.tag) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const tc = tagColor(r.tag);
@@ -1046,6 +1065,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.lineCap = 'round';
     for (const r of Object.values(doc.reasons)) {
       if (r.deleted) continue;
+      if (isArchivedBeliefId(r.beliefId)) continue;
       const info = lights.get(r.beliefId);
       if (!info) continue;
       const look = reasonLook(info, r);
@@ -1085,9 +1105,9 @@ export function createCanvasView({ canvas, store, hooks }) {
     ctx.globalCompositeOperation = T.light ? 'source-over' : 'lighter';
     ctx.lineCap = 'round';
     for (const t of Object.values(doc.tasks)) {
-      if (t.deleted) continue;
+      if (t.deleted || isArchivedBeliefId(t.beliefId)) continue;
       const b = doc.beliefs[t.beliefId];
-      if (!b || b.deleted) continue;
+      if (!b || b.deleted || b.archived) continue;
       const info = lights.get(t.beliefId);
       const look = looks.get(t.beliefId);
       if (!info || !look) continue;
@@ -1154,6 +1174,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
@@ -1211,7 +1232,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     // tasks (action view)
     if (mode === 'action') {
       for (const t of Object.values(doc.tasks)) {
-        if (t.deleted) continue;
+        if (t.deleted || isArchivedBeliefId(t.beliefId)) continue;
         const look = looks.get(t.beliefId);
         const info = lights.get(t.beliefId);
         if (!look || !info) continue;
@@ -1302,7 +1323,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     const scale = beliefEff();
     for (const bid of looks.keys()) {
       const b = doc.beliefs[bid];
-      if (!b || b.deleted) continue;
+      if (!b || b.deleted || b.archived) continue;
       const info = lights.get(bid);
       const look = looks.get(bid);
       const layout = beliefLayout(info, b);
@@ -1414,6 +1435,7 @@ export function createCanvasView({ canvas, store, hooks }) {
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
         if (r.deleted) continue;
+        if (isArchivedBeliefId(r.beliefId)) continue;
         const info = lights.get(r.beliefId);
         if (!info) continue;
         const look = reasonLook(info, r);
@@ -1462,7 +1484,7 @@ export function createCanvasView({ canvas, store, hooks }) {
       }
     } else {
       for (const t of Object.values(doc.tasks)) {
-        if (t.deleted) continue;
+        if (t.deleted || isArchivedBeliefId(t.beliefId)) continue;
         const look = looks.get(t.beliefId);
         const info = lights.get(t.beliefId);
         if (!look || !info) continue;
