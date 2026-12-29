@@ -23,6 +23,8 @@ export const BELIEF_TAG_COLORS = [
   '#7cc7ff', '#9aa8ff', '#c79bff', '#ff9bd2', '#b9c2d0',
 ];
 
+export const REVIEW_INTERVALS = [1, 3, 7, 14];
+
 // طيف نور: از سرخِ کم‌فرکانس تا بنفشِ روشنِ پرفرکانس
 export const SPECTRUM = [
   [255, 92, 60],
@@ -590,11 +592,58 @@ export function addReason(beliefId, parentId, text, x, y) {
   const now = Date.now();
   const r = {
     id: uid('r'), beliefId, parentId: parentId || null, text: text.trim(),
-    tag: '', brief: false, bend: null, x, y, createdAt: now, updatedAt: now, deleted: false,
+    tag: '', brief: false, bend: null, reviewStep: -1, reviewDue: 0,
+    x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.reasons[r.id] = r;
   changed('change', { pulseBeliefs: [beliefId] });
   return r;
+}
+
+// ---------- spaced review of reasons ----------
+
+export function reasonIsDue(reason, now = Date.now()) {
+  if (!reason || reason.deleted) return false;
+  if (!reason.reviewDue) return true;
+  return Number(reason.reviewDue) <= now;
+}
+
+export function listDueReasons(now = Date.now()) {
+  const beliefs = new Map();
+  for (const b of Object.values(doc.beliefs)) {
+    if (isLive(b) && !b.archived) beliefs.set(b.id, b);
+  }
+  return Object.values(doc.reasons)
+    .filter((r) => isLive(r) && beliefs.has(r.beliefId) && reasonIsDue(r, now))
+    .map((r) => ({ reason: r, belief: beliefs.get(r.beliefId) }))
+    .sort((a, b) => {
+      const da = Number(a.reason.reviewDue) || 0;
+      const db = Number(b.reason.reviewDue) || 0;
+      if (da !== db) return da - db;
+      return (a.reason.createdAt || 0) - (b.reason.createdAt || 0);
+    });
+}
+
+export function reviewReason(id, remembered) {
+  const r = doc.reasons[id];
+  if (!isLive(r)) return null;
+  let step;
+  if (remembered) {
+    const cur = Number.isInteger(r.reviewStep) ? r.reviewStep : -1;
+    step = Math.min(REVIEW_INTERVALS.length - 1, cur + 1);
+    if (step < 0) step = 0;
+  } else {
+    step = 0;
+  }
+  const days = REVIEW_INTERVALS[step];
+  const due = new Date();
+  due.setHours(0, 0, 0, 0);
+  due.setDate(due.getDate() + days);
+  r.reviewStep = step;
+  r.reviewDue = due.getTime();
+  r.updatedAt = Date.now();
+  changed('review');
+  return { step, days, due: r.reviewDue };
 }
 
 // ---------- links between any two nodes (باور/دلیل/کار) ----------

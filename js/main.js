@@ -12,6 +12,7 @@ import { createWeekly } from './weekly.js';
 import { createFocus } from './focus.js';
 import { createJourney } from './journey.js';
 import { createArchive } from './archive.js';
+import { createReview } from './review.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -48,6 +49,7 @@ const todayRoot = $('today');
 const progressRoot = $('progress');
 const weeklyRoot = $('weekly');
 const archiveRoot = $('archive');
+const reviewRoot = $('review');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -170,6 +172,8 @@ const archive = createArchive({
   onToast(message) { toast(message); },
 });
 
+const review = createReview();
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -267,7 +271,7 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
@@ -276,17 +280,19 @@ function setMode(next) {
   const leavingProgress = mode === 'progress';
   const leavingWeekly = mode === 'weekly';
   const leavingArchive = mode === 'archive';
+  const leavingReview = mode === 'review';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
   const enteringProgress = next === 'progress';
   const enteringWeekly = next === 'weekly';
   const enteringArchive = next === 'archive';
+  const enteringReview = next === 'review';
   mode = next;
 
   syncZoomHudVisibility();
 
-  const tabMode = mode === 'weekly' ? 'progress' : mode;
+  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : mode);
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
@@ -322,6 +328,10 @@ function setMode(next) {
   if (leavingArchive) {
     archive.deactivate();
     archiveRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingReview) {
+    review.deactivate();
+    reviewRoot.setAttribute('aria-hidden', 'true');
   }
 
   if (enteringToday) {
@@ -367,6 +377,18 @@ function setMode(next) {
     archiveRoot.classList.remove('hidden');
     archiveRoot.setAttribute('aria-hidden', 'false');
     archive.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringReview) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    reviewRoot.classList.remove('hidden');
+    reviewRoot.setAttribute('aria-hidden', 'false');
+    review.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -882,6 +904,7 @@ function refreshAfterHistory() {
   progress.refresh();
   weekly.refresh();
   archive.refresh();
+  review.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1575,7 +1598,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review');
 }
 
 // ---------- store subscription ----------
@@ -1586,7 +1609,7 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') return;
 
   if (kind !== 'move') {
     lights = store.computeLights();
@@ -1621,6 +1644,7 @@ store.subscribe((kind, info) => {
     weekly.refresh();
     journey.refresh();
     archive.refresh();
+    review.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -2025,6 +2049,7 @@ $('open-archive-shelf').addEventListener('click', () => {
 
 $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 $('progress-journey-btn').addEventListener('click', () => journey.open());
+$('today-review-btn').addEventListener('click', () => setMode('review'));
 
 $('export-json').addEventListener('click', () => {
   try {
