@@ -13,6 +13,7 @@ import { createFocus } from './focus.js';
 import { createJourney } from './journey.js';
 import { createArchive } from './archive.js';
 import { createReview } from './review.js';
+import { createReframe } from './reframe.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -50,6 +51,7 @@ const progressRoot = $('progress');
 const weeklyRoot = $('weekly');
 const archiveRoot = $('archive');
 const reviewRoot = $('review');
+const reframeRoot = $('reframe');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -174,6 +176,21 @@ const archive = createArchive({
 
 const review = createReview();
 
+const reframe = createReframe({
+  onToast(message) { toast(message); },
+  onReplaced(id) {
+    setMode('beliefs');
+    cv.selectById('belief', id);
+    toast('باور بازنویسی شد');
+  },
+  onCreated(id) {
+    setMode('beliefs');
+    cv.selectById('belief', id);
+    cv.pulse(id);
+    toast('باور تازه ساخته شد');
+  },
+});
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -271,7 +288,7 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
@@ -281,6 +298,7 @@ function setMode(next) {
   const leavingWeekly = mode === 'weekly';
   const leavingArchive = mode === 'archive';
   const leavingReview = mode === 'review';
+  const leavingReframe = mode === 'reframe';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
@@ -288,11 +306,12 @@ function setMode(next) {
   const enteringWeekly = next === 'weekly';
   const enteringArchive = next === 'archive';
   const enteringReview = next === 'review';
+  const enteringReframe = next === 'reframe';
   mode = next;
 
   syncZoomHudVisibility();
 
-  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : mode);
+  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : (mode === 'reframe' ? 'beliefs' : mode));
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
@@ -332,6 +351,10 @@ function setMode(next) {
   if (leavingReview) {
     review.deactivate();
     reviewRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingReframe) {
+    reframe.deactivate();
+    reframeRoot.setAttribute('aria-hidden', 'true');
   }
 
   if (enteringToday) {
@@ -389,6 +412,18 @@ function setMode(next) {
     reviewRoot.classList.remove('hidden');
     reviewRoot.setAttribute('aria-hidden', 'false');
     review.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringReframe) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    reframeRoot.classList.remove('hidden');
+    reframeRoot.setAttribute('aria-hidden', 'false');
+    reframe.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -905,6 +940,7 @@ function refreshAfterHistory() {
   weekly.refresh();
   archive.refresh();
   review.refresh();
+  reframe.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -977,6 +1013,7 @@ function showToolbar(sel) {
     addToolbarButton('PDF دفترچه', () => exportBookletPdf());
     addToolbarButton('بایگانی', () => archiveBeliefFromToolbar(sel.id));
     addToolbarButton('برچسب‌ها', () => openBeliefTagDialog(sel.id));
+    addToolbarButton('بازنویسی', () => openReframe(sel.id));
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
       else openReasonSheet(sel.id);
@@ -1598,7 +1635,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe');
 }
 
 // ---------- store subscription ----------
@@ -1645,6 +1682,7 @@ store.subscribe((kind, info) => {
     journey.refresh();
     archive.refresh();
     review.refresh();
+    reframe.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -2014,6 +2052,13 @@ function exportBookletPdf() {
     if (res === 'downloaded') toast('دفترچهٔ PDF ذخیره شد');
     else if (res === 'failed') toast('ساخت PDF ناموفق بود');
   }).catch(() => toast('ساخت PDF ناموفق بود'));
+}
+
+function openReframe(id) {
+  const belief = store.getBelief(id);
+  if (!belief) return;
+  reframe.open(id);
+  setMode('reframe');
 }
 
 function archiveBeliefFromToolbar(id) {
