@@ -15,6 +15,7 @@ import { createArchive } from './archive.js';
 import { createReview } from './review.js';
 import { createReframe } from './reframe.js';
 import { createTimeline } from './timeline.js';
+import { createCalendar } from './calendar.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -54,6 +55,7 @@ const archiveRoot = $('archive');
 const reviewRoot = $('review');
 const reframeRoot = $('reframe');
 const timelineRoot = $('timeline');
+const calendarRoot = $('calendar');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -201,6 +203,10 @@ const timeline = createTimeline({
   },
 });
 
+const calendar = createCalendar({
+  onBack() { setMode('progress'); },
+});
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -298,7 +304,7 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe' && next !== 'timeline') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe' && next !== 'timeline' && next !== 'calendar') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
@@ -310,6 +316,7 @@ function setMode(next) {
   const leavingReview = mode === 'review';
   const leavingReframe = mode === 'reframe';
   const leavingTimeline = mode === 'timeline';
+  const leavingCalendar = mode === 'calendar';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
@@ -319,11 +326,12 @@ function setMode(next) {
   const enteringReview = next === 'review';
   const enteringReframe = next === 'reframe';
   const enteringTimeline = next === 'timeline';
+  const enteringCalendar = next === 'calendar';
   mode = next;
 
   syncZoomHudVisibility();
 
-  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : ((mode === 'reframe' || mode === 'timeline') ? 'beliefs' : mode));
+  const tabMode = (mode === 'weekly' || mode === 'calendar') ? 'progress' : (mode === 'review' ? 'today' : ((mode === 'reframe' || mode === 'timeline') ? 'beliefs' : mode));
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
@@ -371,6 +379,10 @@ function setMode(next) {
   if (leavingTimeline) {
     timeline.deactivate();
     timelineRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingCalendar) {
+    calendar.deactivate();
+    calendarRoot.setAttribute('aria-hidden', 'true');
   }
 
   if (enteringToday) {
@@ -452,6 +464,18 @@ function setMode(next) {
     timelineRoot.classList.remove('hidden');
     timelineRoot.setAttribute('aria-hidden', 'false');
     timeline.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringCalendar) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    calendarRoot.classList.remove('hidden');
+    calendarRoot.setAttribute('aria-hidden', 'false');
+    calendar.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -970,6 +994,7 @@ function refreshAfterHistory() {
   review.refresh();
   reframe.refresh();
   timeline.refresh();
+  calendar.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1665,7 +1690,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe' || mode === 'timeline');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe' || mode === 'timeline' || mode === 'calendar');
 }
 
 // ---------- store subscription ----------
@@ -1714,6 +1739,7 @@ store.subscribe((kind, info) => {
     review.refresh();
     reframe.refresh();
     timeline.refresh();
+    calendar.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -1776,6 +1802,7 @@ function applyThemeState() {
   progress.setLights(lights);
   weekly.refresh();
   archive.setLights(lights);
+  calendar.refresh();
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -2132,6 +2159,7 @@ $('open-archive-shelf').addEventListener('click', () => {
 
 $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 $('progress-journey-btn').addEventListener('click', () => journey.open());
+$('progress-calendar-btn').addEventListener('click', () => setMode('calendar'));
 $('today-review-btn').addEventListener('click', () => setMode('review'));
 
 $('export-json').addEventListener('click', () => {

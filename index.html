@@ -208,6 +208,7 @@
         <div class="progress-head-actions">
           <button id="progress-journey-btn" class="btn small" type="button">بازپخش سفر</button>
           <button id="progress-weekly-btn" class="btn small" type="button">بازبینی هفته</button>
+          <button id="progress-calendar-btn" class="btn small" type="button">تقویم تمرین</button>
         </div>
       </header>
       <div class="progress-grid">
@@ -273,6 +274,35 @@
         <div class="weekly-review-actions">
           <button id="weekly-review-save" class="btn primary" type="button">ذخیرهٔ بازبینی</button>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="calendar" class="calendar hidden" aria-hidden="true" aria-labelledby="calendar-title">
+    <div class="calendar-inner">
+      <header class="cal-head">
+        <div>
+          <div class="cal-kicker">تاریخ تمرین</div>
+          <h1 id="calendar-title" class="cal-title">تقویم تمرین</h1>
+        </div>
+      </header>
+      <div id="calendar-months" class="cal-months"></div>
+      <div class="cal-summary">
+        <div class="cal-stat">
+          <span class="cal-stat-num" id="cal-stat-days">۰</span>
+          <span class="cal-stat-label">روزهای تمرین</span>
+        </div>
+        <div class="cal-stat">
+          <span class="cal-stat-num" id="cal-stat-streak">۰</span>
+          <span class="cal-stat-label">روزهای پشت‌سرهم</span>
+        </div>
+        <div class="cal-stat">
+          <span class="cal-stat-num" id="cal-stat-best">۰</span>
+          <span class="cal-stat-label">بهترین دوره</span>
+        </div>
+      </div>
+      <div class="cal-actions">
+        <button id="calendar-back" class="btn" type="button">بازگشت</button>
       </div>
     </div>
   </section>

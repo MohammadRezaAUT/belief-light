@@ -2861,6 +2861,136 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   .weekly-inner { padding-left: 12px; padding-right: 12px; }
 }
 
+/* ---------- the practice calendar page ---------- */
+
+.calendar {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background:
+    radial-gradient(circle at 50% 6%, rgba(var(--th-accent), 0.1) 0%, rgba(var(--th-reason), 0.05) 38%, rgba(var(--th-page), 0) 68%),
+    rgba(var(--th-page), 0.86);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+.calendar.hidden { display: none !important; }
+.calendar-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(74px + env(safe-area-inset-top)) 16px calc(46px + env(safe-area-inset-bottom));
+}
+.cal-head { margin-bottom: 16px; }
+.cal-kicker { margin-bottom: 4px; font-size: 12px; color: rgb(var(--th-accent)); }
+.cal-title {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  color: rgb(var(--th-accent2));
+  text-shadow: 0 0 24px rgba(var(--th-glow), 0.3);
+}
+.cal-months {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (min-width: 620px) {
+  .cal-months { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cal-month {
+  padding: 12px 12px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.76);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+}
+.cal-month-head { margin-bottom: 10px; }
+.cal-month-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: rgb(var(--th-accent2));
+}
+.cal-weekdays,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.cal-weekdays { margin-bottom: 5px; }
+.cal-weekday {
+  text-align: center;
+  font-size: 10px;
+  color: rgba(var(--th-ink), 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cal-blank { aspect-ratio: 1 / 1; }
+.cal-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  min-height: 24px;
+  border-radius: 9px;
+  border: 1px solid rgba(var(--th-border), 0.08);
+  background: rgba(var(--th-panel2), 0.5);
+  color: rgba(var(--th-ink), 0.55);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cal-day.future { opacity: 0.4; }
+.cal-day.practiced {
+  border-color: rgba(var(--cal-rgb, 255, 190, 110), 0.72);
+  background: rgba(var(--cal-rgb, 255, 190, 110), var(--cal-alpha, 0.4));
+  color: rgb(var(--th-ink));
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+.cal-day.practiced.lv3,
+.cal-day.practiced.lv4 {
+  box-shadow: 0 0 12px rgba(var(--cal-rgb, 255, 190, 110), 0.32);
+}
+.cal-day.today {
+  outline: 2px solid rgba(var(--th-ink), 0.55);
+  outline-offset: 1px;
+}
+.cal-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.cal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.72);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+.cal-stat-num { font-size: 22px; font-weight: 800; color: rgb(var(--th-accent2)); white-space: nowrap; }
+.cal-stat-label { font-size: 11.5px; line-height: 1.6; color: rgba(var(--th-ink), 0.58); }
+.cal-actions { display: flex; justify-content: flex-start; }
+@media (max-width: 430px) {
+  .cal-title { font-size: 20px; }
+  .calendar-inner { padding-left: 12px; padding-right: 12px; }
+  .cal-month { padding: 10px 9px 12px; }
+  .cal-grid, .cal-weekdays { gap: 4px; }
+  .cal-day { min-height: 22px; font-size: 10.5px; border-radius: 7px; }
+  .cal-weekday { font-size: 9px; }
+  .cal-stat { padding: 10px; }
+  .cal-stat-num { font-size: 19px; }
+}
+
 /* ---------- the «تمرکز» full-screen mode ---------- */
 
 .focus {

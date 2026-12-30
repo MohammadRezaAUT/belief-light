@@ -797,10 +797,15 @@ export function addTask(beliefId, key, text) {
 export function toggleTask(id) {
   const t = doc.tasks[id];
   if (!isLive(t)) return;
+  const today = localDayKey(new Date());
+  const wasDone = !!t.done;
+  const tickDay = wasDone ? (t.daily ? t.doneOn : localDayKey(new Date(Number(t.updatedAt) || Date.now()))) : '';
   t.done = !t.done;
-  if (t.done && t.daily) t.doneOn = localDayKey(new Date());
+  if (t.done && t.daily) t.doneOn = today;
   else t.doneOn = '';
   t.updatedAt = Date.now();
+  if (t.done) bumpPracticeCount(today, 1);
+  else if (tickDay === today) bumpPracticeCount(today, -1);
   changed('task', { pulseBeliefs: [t.beliefId] });
 }
 
@@ -1192,9 +1197,39 @@ export function listPracticeDays() {
   return Object.values(doc.practice).filter(isLive).map((p) => p.day).filter(Boolean);
 }
 
+export function listPracticeLog() {
+  const out = [];
+  for (const p of Object.values(doc.practice)) {
+    if (!isLive(p) || !p.day) continue;
+    out.push({ day: p.day, count: Math.max(0, Number(p.count) || 0) });
+  }
+  return out;
+}
+
 export function hasPracticeDay(day) {
   const p = doc.practice[String(day)];
   return !!(p && !p.deleted);
+}
+
+function practiceRecord(day) {
+  const key = String(day || '');
+  if (!key) return null;
+  const existing = doc.practice[key];
+  if (existing && !existing.deleted) return existing;
+  const now = Date.now();
+  const rec = {
+    id: key, day: key, count: 0,
+    createdAt: now, updatedAt: now, deleted: false,
+  };
+  doc.practice[key] = rec;
+  return rec;
+}
+
+function bumpPracticeCount(day, delta) {
+  const rec = practiceRecord(day);
+  if (!rec) return;
+  rec.count = Math.max(0, (Number(rec.count) || 0) + delta);
+  rec.updatedAt = Date.now();
 }
 
 export function markPracticeDay(day) {
@@ -1203,7 +1238,7 @@ export function markPracticeDay(day) {
   const existing = doc.practice[key];
   if (existing && !existing.deleted) return false;
   const now = Date.now();
-  doc.practice[key] = { id: key, day: key, createdAt: now, updatedAt: now, deleted: false };
+  doc.practice[key] = { id: key, day: key, count: 0, createdAt: now, updatedAt: now, deleted: false };
   changed('practice');
   return true;
 }
