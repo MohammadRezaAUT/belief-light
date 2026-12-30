@@ -18,6 +18,7 @@ import { createTimeline } from './timeline.js';
 import { createCalendar } from './calendar.js';
 import { createBeliefVoice } from './voicecard.js';
 import { buildBookletPdf } from './booklet.js';
+import { buildBookletMarkdown } from './markdown.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
   buildTheme, THEME_ORDER, rgbToHex, defaultCustomColors,
@@ -2422,6 +2423,23 @@ function exportBookletPdf() {
   }).catch(() => toast('ساخت PDF ناموفق بود'));
 }
 
+function exportMarkdownBooklet() {
+  let text = '';
+  try {
+    text = buildBookletMarkdown(lights);
+  } catch (err) {
+    console.error(err);
+    text = '';
+  }
+  if (!text) { toast('ساخت خروجی Markdown ناموفق بود'); return; }
+  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+  const name = 'belief-light-booklet-' + fileStamp() + '.md';
+  shareOrDownloadImage(blob, name, { title: 'نور باورها', mime: 'text/plain' }).then((res) => {
+    if (res === 'downloaded') toast('دفترچهٔ Markdown ذخیره شد');
+    else if (res === 'failed') toast('ساخت خروجی Markdown ناموفق بود');
+  }).catch(() => toast('ساخت خروجی Markdown ناموفق بود'));
+}
+
 function openReframe(id) {
   const belief = store.getBelief(id);
   if (!belief) return;
@@ -2462,6 +2480,7 @@ function selectionIsArchived(sel) {
 
 $('export-view-image').addEventListener('click', exportCurrentViewImage);
 $('export-pdf-booklet').addEventListener('click', exportBookletPdf);
+$('export-md-booklet').addEventListener('click', exportMarkdownBooklet);
 $('open-archive-shelf').addEventListener('click', () => {
   closeSettings();
   setMode('archive');
