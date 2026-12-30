@@ -4017,3 +4017,37 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   text-shadow: 0 0 4px rgba(var(--th-glow), 0.9);
   pointer-events: none;
 }
+
+/* ---------- due review count badges ---------- */
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(var(--th-panel));
+  background: rgb(var(--th-accent));
+  color: rgb(var(--th-bg));
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 8px rgba(var(--th-glow), 0.45);
+}
+.count-badge.hidden { display: none !important; }
+.view-switch button[data-mode="today"] { position: relative; }
+.tab-count {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  pointer-events: none;
+}
+.view-switch button[data-mode="today"].active .tab-count {
+  background: rgb(var(--th-bg));
+  color: rgb(var(--th-accent2));
+  box-shadow: none;
+}

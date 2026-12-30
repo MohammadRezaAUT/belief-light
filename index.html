@@ -27,7 +27,7 @@
     <div class="view-switch" role="tablist" aria-label="نما">
       <button type="button" role="tab" data-mode="beliefs" class="active" aria-selected="true">باورها</button>
       <button type="button" role="tab" data-mode="action" aria-selected="false">عمل</button>
-      <button type="button" role="tab" data-mode="today" aria-selected="false">امروز</button>
+      <button type="button" role="tab" data-mode="today" aria-selected="false">امروز<span id="today-tab-badge" class="count-badge tab-count hidden"></span></button>
       <button type="button" role="tab" data-mode="progress" aria-selected="false">پیشرفت</button>
       <button type="button" role="tab" data-mode="intention" aria-selected="false">نیت</button>
       <button type="button" role="tab" data-mode="notes" aria-selected="false">یادداشت</button>
@@ -178,7 +178,7 @@
         </div>
         <div class="today-head-side">
           <div id="today-streak" class="today-streak" title="روزهای پشت‌سرهم تمرین"></div>
-          <button id="today-review-btn" class="btn small today-review-btn" type="button">مرور امروز</button>
+          <button id="today-review-btn" class="btn small today-review-btn" type="button">مرور امروز<span id="today-review-badge" class="count-badge hidden"></span></button>
         </div>
       </header>
       <div id="today-body"></div>

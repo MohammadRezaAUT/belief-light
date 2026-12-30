@@ -107,6 +107,8 @@ const autoDayStartEl = $('auto-day-start');
 const autoNightStartEl = $('auto-night-start');
 const autoThemeStateEl = $('auto-theme-state');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
+const todayTabBadge = $('today-tab-badge');
+const todayReviewBadge = $('today-review-badge');
 
 const PREFS_KEY = 'belief-light:prefs';
 const CURVE_SCALES = [0.5, 1, 1.8, 2.6];
@@ -1765,8 +1767,19 @@ function updateIntro() {
 
 // ---------- store subscription ----------
 
+function updateReviewBadge() {
+  const count = store.listDueReasons().length;
+  const text = count > 0 ? store.faNum(count) : '';
+  for (const el of [todayTabBadge, todayReviewBadge]) {
+    if (!el) continue;
+    el.textContent = text;
+    el.classList.toggle('hidden', count <= 0);
+  }
+}
+
 store.subscribe((kind, info) => {
   updateHistoryButtons();
+  updateReviewBadge();
   if (info && info.pulseBeliefs) {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
@@ -2699,6 +2712,7 @@ window.addEventListener('blur', () => {
 });
 
 function checkDailyReset() {
+  updateReviewBadge();
   if (!store.resetDailyTasks()) return;
   actionWorld.refresh();
   today.refresh();
@@ -2741,6 +2755,7 @@ applyThemeVars(themeObj);
 cv.setTheme(themeObj.canvas);
 buildThemeList();
 refreshAutoThemeUi();
+updateReviewBadge();
 cv.setShowFull(showFull);
 cv.setSmooth(smooth);
 cv.setCurveScale(curveScale);
