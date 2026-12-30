@@ -365,6 +365,41 @@ export function createCanvasView({ canvas, store, hooks }) {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  function voiceButtonGeom(p, R) {
+    const r = clamp(R * 0.24, 8, 15);
+    return { x: p.x - R * 0.74, y: p.y + R * 0.74, r };
+  }
+
+  function drawVoiceButton(p, R, col, playing) {
+    const T = ct;
+    const vb = voiceButtonGeom(p, R);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(vb.x, vb.y, vb.r, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(mixc(T.beliefBody, col, 0.3), 0.96);
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = rgba(mixc(col, T.rimMix, 0.2), 0.92);
+    ctx.stroke();
+    ctx.fillStyle = rgba(mixc(T.beliefText, col, 0.15), 0.96);
+    if (playing) {
+      const bw = Math.max(1.8, vb.r * 0.22);
+      const bh = vb.r * 0.78;
+      const off = vb.r * 0.24;
+      ctx.fillRect(vb.x - off - bw / 2, vb.y - bh / 2, bw, bh);
+      ctx.fillRect(vb.x + off - bw / 2, vb.y - bh / 2, bw, bh);
+    } else {
+      const s = vb.r * 0.54;
+      ctx.beginPath();
+      ctx.moveTo(vb.x - s * 0.5, vb.y - s);
+      ctx.lineTo(vb.x + s * 0.85, vb.y);
+      ctx.lineTo(vb.x - s * 0.5, vb.y + s);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawBeliefTags(tags, p, R) {
     const list = Array.isArray(tags) ? tags.filter((t) => t && t.name) : [];
     if (!list.length) return;
@@ -851,6 +886,20 @@ export function createCanvasView({ canvas, store, hooks }) {
     const doc = store.getDoc();
     const k = view.k;
     let best = null, bestD = Infinity;
+
+    if (!linkSource) {
+      for (const b of Object.values(doc.beliefs)) {
+        if (b.deleted || b.archived) continue;
+        if (!hooks.hasVoice || !hooks.hasVoice(b.id)) continue;
+        const info = lights.get(b.id);
+        const R = beliefLayout(info, b).R * beliefEff();
+        const p = worldToScreen(b.x, b.y);
+        const vb = voiceButtonGeom(p, R);
+        if (Math.hypot(vb.x - sx, vb.y - sy) <= Math.max(vb.r + 5, 14)) {
+          return { kind: 'voice', id: b.id };
+        }
+      }
+    }
 
     if (mode === 'beliefs') {
       for (const r of Object.values(doc.reasons)) {
@@ -1470,6 +1519,9 @@ export function createCanvasView({ canvas, store, hooks }) {
         ctx.stroke();
       }
       if (Array.isArray(b.tags) && b.tags.length) drawBeliefTags(b.tags, p, R);
+      if (hooks.hasVoice && hooks.hasVoice(bid)) {
+        drawVoiceButton(p, R, col, !!(hooks.isVoicePlaying && hooks.isVoicePlaying(bid)));
+      }
     }
     ctx.restore();
   }
@@ -2189,6 +2241,13 @@ export function createCanvasView({ canvas, store, hooks }) {
     const now = performance.now();
     const hit = p.hit;
     const key = hit ? hit.kind + ':' + hit.id : 'empty';
+
+    if (hit && hit.kind === 'voice') {
+      lastTap = null;
+      if (hooks.onPlayVoice) hooks.onPlayVoice(hit.id);
+      requestRender();
+      return;
+    }
 
     if (linkSource) {
       if (hit && hit.kind !== 'link') {

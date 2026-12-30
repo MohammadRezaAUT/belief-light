@@ -16,6 +16,7 @@ import { createReview } from './review.js';
 import { createReframe } from './reframe.js';
 import { createTimeline } from './timeline.js';
 import { createCalendar } from './calendar.js';
+import { createBeliefVoice } from './voicecard.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -162,6 +163,10 @@ const notes = createNotes({
 
 const today = createToday({
   onToast(message) { toast(message); },
+  onToggleVoice(id) { voice.togglePlay(id); },
+  hasVoice(id) { return voice.hasVoice(id); },
+  isVoicePlaying(id) { return voice.isPlaying(id); },
+  voiceDuration(id) { return voice.durationOf(id); },
 });
 
 const progress = createProgress();
@@ -170,7 +175,14 @@ const weekly = createWeekly({
   onToast(message) { toast(message); },
 });
 
-const focus = createFocus();
+const focus = createFocus({
+  onRecordVoice(id) { voice.openRecorder(id); },
+  onToggleVoice(id) { voice.togglePlay(id); },
+  hasVoice(id) { return voice.hasVoice(id); },
+  isVoicePlaying(id) { return voice.isPlaying(id); },
+  voiceDuration(id) { return voice.durationOf(id); },
+  onClose() { voice.stopPlayback(); },
+});
 
 const journey = createJourney();
 
@@ -207,6 +219,15 @@ const calendar = createCalendar({
   onBack() { setMode('progress'); },
 });
 
+const voice = createBeliefVoice({
+  onToast(message) { toast(message); },
+  onChange() {
+    cv.requestRender();
+    focus.refresh();
+    today.refresh();
+  },
+});
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -226,6 +247,15 @@ const cv = createCanvasView({
     },
     onToggleTask(id) {
       store.toggleTask(id);
+    },
+    onPlayVoice(id) {
+      voice.togglePlay(id);
+    },
+    hasVoice(id) {
+      return voice.hasVoice(id);
+    },
+    isVoicePlaying(id) {
+      return voice.isPlaying(id);
     },
     onToast(message) {
       toast(message);
@@ -342,6 +372,8 @@ function setMode(next) {
   closeTagPicker();
   closeBeliefTagDialog();
   closeReasonSheet();
+  if (voice.isOpen()) voice.closeRecorder();
+  voice.stopPlayback();
   if (composerState) closeComposer(false);
 
   if (leavingIntention) {
@@ -1063,6 +1095,7 @@ function showToolbar(sel) {
     addToolbarButton('اتصال', () => { cv.beginLink(sel.id); });
     addToolbarButton('دنیای عمل', () => openWorldFor(sel.id));
     addToolbarButton('تمرکز', () => focus.open(sel.id));
+    addToolbarButton('پیام صوتی', () => voice.openRecorder(sel.id));
     addToolbarButton('کارت تصویری', () => exportBeliefCard(sel.id));
     addToolbarButton('PDF دفترچه', () => exportBookletPdf());
     addToolbarButton('بایگانی', () => archiveBeliefFromToolbar(sel.id));
@@ -1740,6 +1773,7 @@ store.subscribe((kind, info) => {
     reframe.refresh();
     timeline.refresh();
     calendar.refresh();
+    voice.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -2295,6 +2329,7 @@ window.addEventListener('keydown', (e) => {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (mode !== 'beliefs' && mode !== 'action') return;
     if (!confirmEl.classList.contains('hidden')) return;
+    if (voice.isOpen()) return;
     if (focus.isOpen()) return;
     const sel = cv.getSelection();
     if (!sel) return;
@@ -2313,6 +2348,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key !== 'Escape') return;
   if (!confirmEl.classList.contains('hidden')) { settleConfirm(false); return; }
+  if (voice.isOpen()) { voice.closeRecorder(); return; }
   if (beliefTagDialogId) { closeBeliefTagDialog(); return; }
   if (journey.isOpen()) { journey.close(); return; }
   if (focus.isOpen()) { focus.close(); return; }

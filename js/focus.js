@@ -1,12 +1,17 @@
 // Belief Light — the «تمرکز» mode: one belief, its light, its reasons and its
 // undone tasks on a quiet full-screen curtain.
 
-import { getBelief, getDoc, toggleTask, rankLabel, rankColor } from './store.js';
+import { getBelief, getDoc, toggleTask, rankLabel, rankColor, faNum } from './store.js';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 function rgbCss(c) { return `rgb(${c[0]}, ${c[1]}, ${c[2]})`; }
 function rgbaCss(c, a) { return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${clamp(a, 0, 1).toFixed(3)})`; }
+
+function voiceDur(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return faNum(Math.floor(s / 60)) + ':' + faNum(String(s % 60).padStart(2, '0'));
+}
 
 function topReasonsFor(belief, info) {
   const doc = getDoc();
@@ -24,12 +29,15 @@ function topReasonsFor(belief, info) {
   return list.slice(0, 3);
 }
 
-export function createFocus() {
+export function createFocus({
+  onRecordVoice, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, onClose,
+} = {}) {
   const root = document.getElementById('focus');
   const closeBtn = document.getElementById('focus-close');
   const textEl = document.getElementById('focus-belief-text');
   const rankEl = document.getElementById('focus-rank');
   const spectrumWrap = document.getElementById('focus-spectrum-wrap');
+  const voiceEl = document.getElementById('focus-voice');
   const reasonsEl = document.getElementById('focus-reasons');
   const tasksEl = document.getElementById('focus-tasks');
 
@@ -91,6 +99,32 @@ export function createFocus() {
       rankEl.style.background = rgbaCss(col, 0.12);
     }
     renderSpectrum(rank, col);
+
+    if (voiceEl) {
+      voiceEl.textContent = '';
+      const has = !!(hasVoice && hasVoice(beliefId));
+      if (has) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn small focus-voice-play';
+        playBtn.textContent = isVoicePlaying && isVoicePlaying(beliefId) ? 'توقف' : 'پخش صدا';
+        playBtn.addEventListener('click', () => {
+          if (onToggleVoice) onToggleVoice(beliefId);
+        });
+        const dur = document.createElement('span');
+        dur.className = 'focus-voice-dur';
+        dur.textContent = voiceDur(voiceDuration ? voiceDuration(beliefId) : 0);
+        voiceEl.append(playBtn, dur);
+      }
+      const recBtn = document.createElement('button');
+      recBtn.type = 'button';
+      recBtn.className = 'btn small focus-voice-rec';
+      recBtn.textContent = has ? 'ضبط دوباره' : 'ضبط صدا';
+      recBtn.addEventListener('click', () => {
+        if (onRecordVoice) onRecordVoice(beliefId);
+      });
+      voiceEl.append(recBtn);
+    }
 
     if (reasonsEl) {
       reasonsEl.textContent = '';
@@ -156,6 +190,7 @@ export function createFocus() {
     beliefId = null;
     root.classList.add('hidden');
     root.setAttribute('aria-hidden', 'true');
+    if (onClose) onClose();
   }
 
   if (closeBtn) closeBtn.addEventListener('click', close);

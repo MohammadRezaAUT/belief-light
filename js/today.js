@@ -29,6 +29,11 @@ function rankNum(v) {
   return faNum(s).replace('.', '٫');
 }
 
+function voiceDur(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return faNum(Math.floor(s / 60)) + ':' + faNum(String(s % 60).padStart(2, '0'));
+}
+
 function rgbCss(c) {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 }
@@ -37,7 +42,9 @@ function rgbaCss(c, a) {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 }
 
-export function createToday({ onToast } = {}) {
+export function createToday({
+  onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration,
+} = {}) {
   const root = document.getElementById('today');
   const bodyEl = document.getElementById('today-body');
   const streakEl = document.getElementById('today-streak');
@@ -262,6 +269,22 @@ export function createToday({ onToast } = {}) {
         tagsRow.append(pill);
       }
       if (tagsRow.childNodes.length) beliefCard.append(tagsRow);
+    }
+    if (hasVoice && hasVoice(belief.id)) {
+      const voiceRow = document.createElement('div');
+      voiceRow.className = 'td-voice-row';
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'btn small td-voice-play';
+      play.textContent = isVoicePlaying && isVoicePlaying(belief.id) ? 'توقف' : 'پخش پیام صوتی';
+      play.addEventListener('click', () => {
+        if (onToggleVoice) onToggleVoice(belief.id);
+      });
+      const dur = document.createElement('span');
+      dur.className = 'td-voice-dur';
+      dur.textContent = voiceDur(voiceDuration ? voiceDuration(belief.id) : 0);
+      voiceRow.append(play, dur);
+      beliefCard.append(voiceRow);
     }
     bodyEl.append(beliefCard);
 

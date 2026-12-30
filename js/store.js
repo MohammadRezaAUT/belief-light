@@ -545,6 +545,9 @@ export function deleteBelief(id) {
   }
   const insp = doc.inspirations[id];
   if (insp && !insp.deleted) { insp.deleted = true; insp.updatedAt = now; }
+  for (const m of Object.values(doc.media)) {
+    if (m.beliefId === id && !m.deleted) { m.deleted = true; m.updatedAt = now; }
+  }
   for (const tb of Object.values(doc.tableBeliefs)) {
     if (tb.beliefId === id && !tb.deleted) { tb.deleted = true; tb.updatedAt = now; }
   }
@@ -1185,6 +1188,45 @@ export function deleteNoteMedia(id) {
   const n = doc.notes[m.noteId];
   if (isLive(n)) n.updatedAt = now;
   changed('media');
+}
+
+// ---------- voice messages on beliefs ----------
+
+export function getBeliefVoice(beliefId) {
+  let found = null;
+  for (const m of Object.values(doc.media)) {
+    if (!isLive(m) || m.kind !== 'voice' || !m.beliefId || m.beliefId !== beliefId) continue;
+    if (!found || (Number(m.updatedAt) || 0) > (Number(found.updatedAt) || 0)) found = m;
+  }
+  return found;
+}
+
+export function setBeliefVoice(beliefId, data, mime, duration) {
+  const b = doc.beliefs[beliefId];
+  if (!isLive(b) || !data) return null;
+  const now = Date.now();
+  const dur = Math.max(1, Math.min(20, Math.round(Number(duration) || 1)));
+  let rec = getBeliefVoice(beliefId);
+  for (const m of Object.values(doc.media)) {
+    if (!isLive(m) || m.kind !== 'voice' || m.beliefId !== beliefId || m === rec) continue;
+    m.deleted = true;
+    m.updatedAt = now;
+  }
+  if (rec) {
+    rec.data = String(data);
+    rec.mime = String(mime || '');
+    rec.duration = dur;
+    rec.updatedAt = now;
+  } else {
+    rec = {
+      id: uid('m'), noteId: '', beliefId, kind: 'voice',
+      data: String(data), mime: String(mime || ''), name: '',
+      duration: dur, createdAt: now, updatedAt: now, deleted: false,
+    };
+    doc.media[rec.id] = rec;
+  }
+  changed('media');
+  return rec;
 }
 
 export function serializedSize() {

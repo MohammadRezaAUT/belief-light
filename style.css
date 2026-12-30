@@ -2489,6 +2489,12 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   word-break: break-word;
 }
 .td-rank { margin-top: 10px; }
+.td-voice-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.td-voice-dur {
+  font-size: 12px;
+  color: rgba(var(--th-ink), 0.6);
+  font-variant-numeric: tabular-nums;
+}
 
 .today-another { margin: 0 0 12px; }
 
@@ -3849,4 +3855,56 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
 }
 @media (max-width: 430px) {
   .tl-belief { font-size: 13px; }
+}
+
+/* ---------- voice messages on beliefs ---------- */
+
+.voice-dialog { z-index: 68; }
+.voice-box { max-width: 400px; }
+.voice-box .letter-dialog-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgb(var(--th-accent2));
+}
+.voice-box .voice-belief {
+  margin: 0 0 10px;
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.9;
+  color: rgba(var(--th-ink), 0.82);
+  word-break: break-word;
+}
+.voice-box .voice-status {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: rgba(var(--th-ink), 0.6);
+}
+.voice-actions { display: flex; gap: 8px; justify-content: flex-start; flex-wrap: wrap; }
+.voice-box .btn.recording {
+  color: #2a0f0c;
+  background: linear-gradient(180deg, #ff9a8c, #f07a6b);
+  border-color: rgba(255, 170, 150, 0.5);
+  font-weight: 700;
+}
+
+.focus-voice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.focus-voice .btn {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff6e6;
+}
+.focus-voice-dur {
+  font-size: 12px;
+  color: rgba(244, 236, 221, 0.65);
+  font-variant-numeric: tabular-nums;
 }
