@@ -1248,6 +1248,12 @@ export function listPracticeLog() {
   return out;
 }
 
+export function getPracticeCount(day) {
+  const p = doc.practice[String(day || '')];
+  if (!p || p.deleted) return 0;
+  return Math.max(0, Number(p.count) || 0);
+}
+
 export function hasPracticeDay(day) {
   const p = doc.practice[String(day)];
   return !!(p && !p.deleted);

@@ -4,7 +4,7 @@
 import {
   getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
   addNote, setNoteBody, setNoteCategory, listPracticeDays, markPracticeDay, resetDailyTasks,
-  listBeliefTags, beliefHasTag,
+  listBeliefTags, beliefHasTag, getPracticeCount,
 } from './store.js';
 
 function hexRgb(hex) {
@@ -43,7 +43,7 @@ function rgbaCss(c, a) {
 }
 
 export function createToday({
-  onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration,
+  onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, getDailyGoal,
 } = {}) {
   const root = document.getElementById('today');
   const bodyEl = document.getElementById('today-body');
@@ -54,9 +54,16 @@ export function createToday({
   let suggestionIndex = -1;
   let cheer = null;
   let cheerTimer = 0;
+  let goalCheer = false;
+  let goalTimer = 0;
   let inspireDraft = '';
   let draftDay = '';
   let activeTag = '';
+
+  function currentGoal() {
+    const raw = getDailyGoal ? Number(getDailyGoal()) : 3;
+    return Math.max(1, Math.min(20, Math.round(Number.isFinite(raw) ? raw : 3)));
+  }
 
   function visibleBeliefs() {
     const all = sortedBeliefs();
@@ -120,10 +127,15 @@ export function createToday({
   }
 
   function tickTask(belief, task) {
+    const todayKey = dayKeyOf(new Date());
+    const goal = currentGoal();
+    const beforeCount = getPracticeCount(todayKey);
     const beforeInfo = lightsMap.get(belief.id);
     const before = beforeInfo ? beforeInfo.rank : 0;
     toggleTask(task.id);
-    markPracticeDay(dayKeyOf(new Date()));
+    markPracticeDay(todayKey);
+    const afterCount = getPracticeCount(todayKey);
+    if (beforeCount < goal && afterCount >= goal) startGoalCheer();
     const afterInfo = lightsMap.get(belief.id);
     const after = afterInfo ? afterInfo.rank : 0;
     cheer = { before, after };
@@ -161,6 +173,52 @@ export function createToday({
     bodyEl.append(box);
   }
 
+  function startGoalCheer() {
+    goalCheer = true;
+    if (goalTimer) clearTimeout(goalTimer);
+    goalTimer = setTimeout(() => {
+      goalTimer = 0;
+      goalCheer = false;
+      if (!active || !bodyEl) return;
+      const card = bodyEl.querySelector('.today-goal');
+      if (!card) return;
+      card.classList.remove('burst');
+      const msg = card.querySelector('.td-goal-burst');
+      if (msg) msg.remove();
+    }, 3200);
+  }
+
+  function renderGoalCard() {
+    const goal = currentGoal();
+    const count = getPracticeCount(dayKeyOf(new Date()));
+    const reached = count >= goal;
+    const card = document.createElement('div');
+    card.className = 'today-goal' + (reached ? ' reached' : '') + (goalCheer ? ' burst' : '');
+    const head = document.createElement('div');
+    head.className = 'td-goal-head';
+    const label = document.createElement('span');
+    label.className = 'td-goal-label';
+    label.textContent = 'هدف امروز';
+    const text = document.createElement('span');
+    text.className = 'td-goal-text';
+    text.textContent = 'امروز ' + faNum(count) + ' از ' + faNum(goal) + ' کار';
+    head.append(label, text);
+    const track = document.createElement('div');
+    track.className = 'td-goal-track';
+    const fill = document.createElement('span');
+    fill.className = 'td-goal-fill';
+    fill.style.width = Math.min(100, Math.max(0, Math.round((count / goal) * 100))) + '%';
+    track.append(fill);
+    card.append(head, track);
+    if (goalCheer) {
+      const msg = document.createElement('div');
+      msg.className = 'td-goal-burst';
+      msg.textContent = 'به هدف امروز رسیدی!';
+      card.append(msg);
+    }
+    bodyEl.append(card);
+  }
+
   function render() {
     if (!active || !bodyEl) return;
     renderStreak();
@@ -170,6 +228,7 @@ export function createToday({
       inspireDraft = '';
     }
     bodyEl.textContent = '';
+    renderGoalCard();
 
     const beliefs = visibleBeliefs();
     if (!beliefs.length) {
@@ -398,6 +457,11 @@ export function createToday({
       if (cheerTimer) {
         clearTimeout(cheerTimer);
         cheerTimer = 0;
+      }
+      goalCheer = false;
+      if (goalTimer) {
+        clearTimeout(goalTimer);
+        goalTimer = 0;
       }
     },
     refresh() {

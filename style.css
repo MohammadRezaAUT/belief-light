@@ -3939,3 +3939,81 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
 @media (max-width: 430px) {
   .auto-theme-row { grid-template-columns: 1fr; }
 }
+
+/* ---------- daily practice goal ---------- */
+
+.today-goal {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 16px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(var(--th-accent), 0.22);
+  background: rgba(var(--th-panel), 0.74);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+.today-goal.reached {
+  border-color: rgba(var(--th-accent), 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), 0 0 22px rgba(var(--th-glow), 0.18);
+}
+.td-goal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.td-goal-label { font-size: 12.5px; font-weight: 700; color: rgb(var(--th-accent2)); }
+.td-goal-text {
+  font-size: 12.5px;
+  color: rgba(var(--th-ink), 0.75);
+  font-variant-numeric: tabular-nums;
+}
+.td-goal-track {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel2), 0.85);
+  overflow: hidden;
+}
+.td-goal-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(var(--th-accent), 0.55), rgb(var(--th-accent)));
+  box-shadow: 0 0 10px rgba(var(--th-glow), 0.35);
+  transition: width 0.35s ease;
+}
+.today-goal.burst { animation: tdGoalGlow 3.2s ease; }
+.td-goal-burst {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgb(var(--th-accent2));
+  animation: todayCheerIn 0.35s ease;
+}
+@keyframes tdGoalGlow {
+  0% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22); }
+  18% {
+    border-color: rgba(var(--th-accent), 0.9);
+    box-shadow: 0 0 34px rgba(var(--th-glow), 0.55), 0 10px 28px rgba(0, 0, 0, 0.22);
+  }
+  100% {
+    border-color: rgba(var(--th-accent), 0.55);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), 0 0 22px rgba(var(--th-glow), 0.18);
+  }
+}
+
+.cal-day { position: relative; }
+.cal-day.goal::after {
+  content: '★';
+  position: absolute;
+  top: 1px;
+  left: 3px;
+  font-size: 7px;
+  line-height: 1;
+  color: rgb(var(--th-accent2));
+  text-shadow: 0 0 4px rgba(var(--th-glow), 0.9);
+  pointer-events: none;
+}

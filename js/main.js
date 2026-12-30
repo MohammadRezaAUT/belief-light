@@ -87,6 +87,7 @@ const minimapPanelEl = $('minimap-panel');
 const minimapCanvas = $('minimap-canvas');
 const minimapToggleBtn = $('minimap-toggle');
 const prefMinimapEl = $('pref-minimap');
+const prefDailyGoalEl = $('pref-daily-goal');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -114,6 +115,7 @@ let showFull = false;
 let smooth = true;
 let curveScale = 1;
 let minimapEnabled = true;
+let dailyGoal = 3;
 let themeId = 'amber';
 let customColors = null;
 let autoTheme = false;
@@ -132,6 +134,7 @@ try {
     smooth = p.smooth !== false;
     if (CURVE_SCALES.includes(Number(p.curve))) curveScale = Number(p.curve);
     minimapEnabled = p.minimap !== false;
+    if (Number.isFinite(Number(p.dailyGoal))) dailyGoal = Math.max(1, Math.min(20, Math.round(Number(p.dailyGoal))));
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
     autoTheme = !!p.autoTheme;
@@ -149,7 +152,7 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      showFull, smooth, curve: curveScale, minimap: minimapEnabled, theme: themeId, custom: customColors,
+      showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal, theme: themeId, custom: customColors,
       autoTheme, autoDayTheme, autoNightTheme, autoSchedule,
       autoDayStart, autoNightStart, autoGeo,
     }));
@@ -199,6 +202,7 @@ const today = createToday({
   hasVoice(id) { return voice.hasVoice(id); },
   isVoicePlaying(id) { return voice.isPlaying(id); },
   voiceDuration(id) { return voice.durationOf(id); },
+  getDailyGoal() { return dailyGoal; },
 });
 
 const progress = createProgress();
@@ -249,6 +253,7 @@ const timeline = createTimeline({
 
 const calendar = createCalendar({
   onBack() { setMode('progress'); },
+  getDailyGoal() { return dailyGoal; },
 });
 
 const voice = createBeliefVoice({
@@ -2194,6 +2199,7 @@ function openSettings() {
   prefShowFullEl.checked = showFull;
   if (prefSmoothEl) prefSmoothEl.checked = smooth;
   if (prefMinimapEl) prefMinimapEl.checked = minimapEnabled;
+  if (prefDailyGoalEl) prefDailyGoalEl.value = String(dailyGoal);
   refreshCurveBtns();
   buildAutoThemeSelects();
   refreshAutoThemeUi();
@@ -2289,6 +2295,22 @@ if (prefMinimapEl) {
     if (!minimapEnabled) setMinimapOpen(false);
     syncZoomHudVisibility();
     toast(minimapEnabled ? 'نقشهٔ کوچک روشن شد' : 'نقشهٔ کوچک خاموش شد');
+  });
+}
+
+if (prefDailyGoalEl) {
+  prefDailyGoalEl.value = String(dailyGoal);
+  prefDailyGoalEl.addEventListener('change', () => {
+    const n = Math.round(Number(prefDailyGoalEl.value));
+    if (!Number.isFinite(n)) {
+      prefDailyGoalEl.value = String(dailyGoal);
+      return;
+    }
+    dailyGoal = Math.max(1, Math.min(20, n));
+    prefDailyGoalEl.value = String(dailyGoal);
+    savePrefs();
+    today.refresh();
+    calendar.refresh();
   });
 }
 

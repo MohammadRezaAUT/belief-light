@@ -77,7 +77,7 @@ function computeStreaks(dayNums) {
   return { current, best, total: sorted.length };
 }
 
-export function createCalendar({ onBack } = {}) {
+export function createCalendar({ onBack, getDailyGoal } = {}) {
   const root = document.getElementById('calendar');
   const monthsEl = document.getElementById('calendar-months');
   const statDays = document.getElementById('cal-stat-days');
@@ -87,7 +87,12 @@ export function createCalendar({ onBack } = {}) {
 
   let active = false;
 
-  function buildMonth(jy, jm, byDay, todayKey, todayNum) {
+  function currentGoal() {
+    const raw = getDailyGoal ? Number(getDailyGoal()) : 3;
+    return Math.max(1, Math.min(20, Math.round(Number.isFinite(raw) ? raw : 3)));
+  }
+
+  function buildMonth(jy, jm, byDay, todayKey, todayNum, goal) {
     const card = document.createElement('div');
     card.className = 'cal-month';
 
@@ -129,12 +134,16 @@ export function createCalendar({ onBack } = {}) {
       if (byDay.has(d.dayKey)) {
         const count = byDay.get(d.dayKey) || 0;
         const level = levelFor(count);
+        const reachedGoal = count >= goal;
         const col = rankColor(LEVEL_RANKS[level - 1]);
         cell.classList.add('practiced', 'lv' + level);
+        if (reachedGoal) cell.classList.add('goal');
         cell.style.setProperty('--cal-rgb', col[0] + ', ' + col[1] + ', ' + col[2]);
         cell.style.setProperty('--cal-alpha', String(LEVEL_ALPHA[level - 1]));
-        cell.title = count > 0 ? label + ' — ' + faNum(count) + ' کار' : label + ' — تمرین شده';
-        cell.setAttribute('aria-label', cell.title);
+        let tip = count > 0 ? label + ' — ' + faNum(count) + ' کار' : label + ' — تمرین شده';
+        if (reachedGoal) tip += ' — به هدف رسید';
+        cell.title = tip;
+        cell.setAttribute('aria-label', tip);
       } else {
         if (d.dayNum > todayNum) cell.classList.add('future');
         cell.title = label;
@@ -166,8 +175,9 @@ export function createCalendar({ onBack } = {}) {
     let cursorM = parts ? parts.jm : 1;
 
     monthsEl.textContent = '';
+    const goal = currentGoal();
     for (let i = 0; i < MONTHS_TO_SHOW; i++) {
-      monthsEl.append(buildMonth(cursorY, cursorM, byDay, todayKey, todayNum));
+      monthsEl.append(buildMonth(cursorY, cursorM, byDay, todayKey, todayNum, goal));
       const prev = previousMonth(cursorY, cursorM);
       cursorY = prev.jy;
       cursorM = prev.jm;
