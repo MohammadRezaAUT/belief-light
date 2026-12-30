@@ -3588,3 +3588,135 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   .rf-title { font-size: 20px; }
   .reframe-inner { padding-left: 12px; padding-right: 12px; }
 }
+
+/* ---------- the «خط زمان باور» page ---------- */
+
+.timeline-page {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background:
+    radial-gradient(circle at 50% 6%, rgba(var(--th-accent), 0.1) 0%, rgba(var(--th-link), 0.05) 38%, rgba(var(--th-page), 0) 68%),
+    rgba(var(--th-page), 0.88);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+.timeline-page.hidden { display: none !important; }
+.timeline-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(74px + env(safe-area-inset-top)) 16px calc(46px + env(safe-area-inset-bottom));
+}
+.timeline-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.tl-kicker { margin-bottom: 4px; font-size: 12px; color: rgb(var(--th-accent)); }
+.tl-title {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  color: rgb(var(--th-accent2));
+  text-shadow: 0 0 24px rgba(var(--th-glow), 0.3);
+}
+.tl-back { flex: 0 0 auto; }
+.tl-belief {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.55);
+  font-size: 14px;
+  line-height: 1.9;
+  color: rgba(var(--th-ink), 0.82);
+  word-break: break-word;
+}
+.tl-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 0;
+}
+.tl-list::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(var(--th-accent), 0.35), rgba(var(--th-border), 0.12));
+}
+.tl-item {
+  display: grid;
+  grid-template-columns: 1fr 36px 1fr;
+  align-items: start;
+}
+.tl-card {
+  grid-row: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.78);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+  text-align: right;
+}
+.tl-item.side-right .tl-card { grid-column: 1; }
+.tl-item.side-left .tl-card { grid-column: 3; }
+.tl-dot {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  margin-top: 15px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgb(var(--th-bg));
+  box-shadow: 0 0 0 2px rgba(var(--th-border), 0.18);
+  position: relative;
+  z-index: 1;
+}
+.tl-dot.type-belief { background: rgb(var(--th-accent)); }
+.tl-dot.type-reason { background: rgb(var(--th-reason)); }
+.tl-dot.type-task { background: rgb(var(--th-task)); }
+.tl-dot.type-link { background: rgb(var(--th-link)); }
+.tl-date { margin-bottom: 3px; font-size: 10.5px; color: rgba(var(--th-ink), 0.5); }
+.tl-ev-title { font-size: 12.5px; font-weight: 700; color: rgb(var(--th-accent2)); }
+.tl-ev-text {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: rgba(var(--th-ink), 0.86);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tl-empty {
+  padding: 24px 16px;
+  text-align: center;
+  border-radius: 18px;
+  border: 1px dashed rgba(var(--th-accent), 0.3);
+  background: rgba(var(--th-panel), 0.55);
+}
+.tl-empty p { margin: 0; font-size: 13px; line-height: 2; color: rgba(var(--th-ink), 0.65); }
+@media (max-width: 520px) {
+  .tl-item { grid-template-columns: 1fr 26px 1fr; }
+  .tl-card { padding: 9px 10px; }
+  .tl-ev-text { font-size: 11.5px; -webkit-line-clamp: 4; }
+  .tl-title { font-size: 20px; }
+  .timeline-inner { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 430px) {
+  .tl-belief { font-size: 13px; }
+}

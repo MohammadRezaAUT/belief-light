@@ -14,6 +14,7 @@ import { createJourney } from './journey.js';
 import { createArchive } from './archive.js';
 import { createReview } from './review.js';
 import { createReframe } from './reframe.js';
+import { createTimeline } from './timeline.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBeliefCardCanvas, shareOrDownloadImage } from './share.js';
 import {
@@ -52,6 +53,7 @@ const weeklyRoot = $('weekly');
 const archiveRoot = $('archive');
 const reviewRoot = $('review');
 const reframeRoot = $('reframe');
+const timelineRoot = $('timeline');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -191,6 +193,14 @@ const reframe = createReframe({
   },
 });
 
+const timeline = createTimeline({
+  onBack(id) {
+    const belief = id ? store.getBelief(id) : null;
+    setMode('beliefs');
+    if (belief) cv.selectById('belief', id);
+  },
+});
+
 const cv = createCanvasView({
   canvas: canvasEl,
   store,
@@ -288,7 +298,7 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe' && next !== 'timeline') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
@@ -299,6 +309,7 @@ function setMode(next) {
   const leavingArchive = mode === 'archive';
   const leavingReview = mode === 'review';
   const leavingReframe = mode === 'reframe';
+  const leavingTimeline = mode === 'timeline';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
@@ -307,11 +318,12 @@ function setMode(next) {
   const enteringArchive = next === 'archive';
   const enteringReview = next === 'review';
   const enteringReframe = next === 'reframe';
+  const enteringTimeline = next === 'timeline';
   mode = next;
 
   syncZoomHudVisibility();
 
-  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : (mode === 'reframe' ? 'beliefs' : mode));
+  const tabMode = mode === 'weekly' ? 'progress' : (mode === 'review' ? 'today' : ((mode === 'reframe' || mode === 'timeline') ? 'beliefs' : mode));
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
@@ -355,6 +367,10 @@ function setMode(next) {
   if (leavingReframe) {
     reframe.deactivate();
     reframeRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingTimeline) {
+    timeline.deactivate();
+    timelineRoot.setAttribute('aria-hidden', 'true');
   }
 
   if (enteringToday) {
@@ -424,6 +440,18 @@ function setMode(next) {
     reframeRoot.classList.remove('hidden');
     reframeRoot.setAttribute('aria-hidden', 'false');
     reframe.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringTimeline) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    timelineRoot.classList.remove('hidden');
+    timelineRoot.setAttribute('aria-hidden', 'false');
+    timeline.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -941,6 +969,7 @@ function refreshAfterHistory() {
   archive.refresh();
   review.refresh();
   reframe.refresh();
+  timeline.refresh();
   if (sheetBeliefId) {
     if (store.getBelief(sheetBeliefId)) renderReasonSheet();
     else closeReasonSheet();
@@ -1014,6 +1043,7 @@ function showToolbar(sel) {
     addToolbarButton('بایگانی', () => archiveBeliefFromToolbar(sel.id));
     addToolbarButton('برچسب‌ها', () => openBeliefTagDialog(sel.id));
     addToolbarButton('بازنویسی', () => openReframe(sel.id));
+    addToolbarButton('خط زمان', () => openTimeline(sel.id));
     addToolbarButton('همهٔ دلیل‌ها', () => {
       if (sheetBeliefId === sel.id) closeReasonSheet();
       else openReasonSheet(sel.id);
@@ -1635,7 +1665,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe' || mode === 'timeline');
 }
 
 // ---------- store subscription ----------
@@ -1683,6 +1713,7 @@ store.subscribe((kind, info) => {
     archive.refresh();
     review.refresh();
     reframe.refresh();
+    timeline.refresh();
     if (sheetBeliefId) {
       if (store.getBelief(sheetBeliefId)) renderReasonSheet();
       else closeReasonSheet();
@@ -2059,6 +2090,13 @@ function openReframe(id) {
   if (!belief) return;
   reframe.open(id);
   setMode('reframe');
+}
+
+function openTimeline(id) {
+  const belief = store.getBelief(id);
+  if (!belief) return;
+  timeline.open(id);
+  setMode('timeline');
 }
 
 function archiveBeliefFromToolbar(id) {
