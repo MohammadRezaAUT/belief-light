@@ -3908,3 +3908,34 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   color: rgba(244, 236, 221, 0.65);
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- automatic day & night theme ---------- */
+
+.auto-theme-panel { margin-top: 10px; }
+.auto-theme-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.auto-theme-row.hidden { display: none !important; }
+.auto-theme-field { margin-bottom: 10px; }
+.field select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid rgba(var(--th-border), 0.12);
+  border-radius: 12px;
+  background: rgba(var(--th-panel2), 0.8);
+  color: rgb(var(--th-ink));
+  font: 15px/1.4 var(--font);
+  outline: none;
+}
+.field select:focus {
+  border-color: rgba(var(--th-accent), 0.55);
+  box-shadow: 0 0 0 3px rgba(var(--th-glow), 0.12);
+}
+.auto-theme-modes { margin: 4px 0 10px; }
+.auto-theme-modes .btn { flex: 1 1 auto; }
+.auto-theme-panel .hint { margin: 0 0 10px; }
+@media (max-width: 430px) {
+  .auto-theme-row { grid-template-columns: 1fr; }
+}

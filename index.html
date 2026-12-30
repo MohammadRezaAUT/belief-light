@@ -533,6 +533,43 @@
             <p class="hint">هر رنگ را که عوض کنی، همان لحظه روی همه‌جا اعمال و ذخیره می‌شود.</p>
           </div>
         </details>
+        <h3>تم خودکار روز و شب</h3>
+        <p>برنامه خودش سر طلوع و غروب یا ساعت‌های دلخواه بین تم روشن روز و تم تیرهٔ شب جابه‌جا می‌شود؛ تا وقتی تم خودکار روشن است، انتخاب دستی تم کنار می‌رود. ساعت طلوع و غروب از موقعیت دستگاه حساب می‌شود و اگر دسترسی ندهی، برای تهران در نظر گرفته می‌شود.</p>
+        <label class="switch-row">
+          <input id="pref-auto-theme" type="checkbox">
+          <span>
+            <strong>تم خودکار روز و شب</strong>
+            <em>بین تم روز و تم شب خودکار جابه‌جا شو؛ انتخاب دستی تم تا وقتی این خاموش نشده کنار می‌رود.</em>
+          </span>
+        </label>
+        <div id="auto-theme-panel" class="auto-theme-panel">
+          <div class="auto-theme-row">
+            <label class="field auto-theme-field">
+              <span>تم روز (روشن)</span>
+              <select id="auto-day-theme" aria-label="تم روز"></select>
+            </label>
+            <label class="field auto-theme-field">
+              <span>تم شب (تیره)</span>
+              <select id="auto-night-theme" aria-label="تم شب"></select>
+            </label>
+          </div>
+          <div class="row auto-theme-modes" role="group" aria-label="زمان‌بندی تم خودکار">
+            <button id="auto-mode-sun" class="btn small" type="button" aria-pressed="false">طلوع و غروب</button>
+            <button id="auto-mode-custom" class="btn small" type="button" aria-pressed="false">ساعت دلخواه</button>
+          </div>
+          <p id="auto-sun-info" class="hint"></p>
+          <div id="auto-custom-times" class="auto-theme-row">
+            <label class="field auto-theme-field">
+              <span>ساعت شروع تم روز</span>
+              <input id="auto-day-start" type="time" dir="ltr" aria-label="ساعت شروع تم روز">
+            </label>
+            <label class="field auto-theme-field">
+              <span>ساعت شروع تم شب</span>
+              <input id="auto-night-start" type="time" dir="ltr" aria-label="ساعت شروع تم شب">
+            </label>
+          </div>
+          <p id="auto-theme-state" class="hint"></p>
+        </div>
       </section>
 
       <section>
@@ -675,6 +712,7 @@
           <li>در تنظیمات، «نمایش کامل» را روشن یا خاموش کن تا متن کامل دلیل‌ها در کادر شیشه‌ای امتحان شود؛ متن باور هم داخل دایرهٔ خودش جا می‌گیرد و دایره به اندازهٔ متن بزرگ می‌شود.</li>
           <li>در خواندن هر دلیل، دکمهٔ «خلاصه» متنش را دوخطی و جمع‌وجور می‌کند و «متن کامل» برش می‌گرداند؛ این انتخاب برای همان دلیل ذخیره می‌ماند.</li>
           <li>در تنظیمات «تم و رنگ» چند تم کامل (کهربایی، دریا، باغ، جنگل، مسی، نئون، کاغذ و مرکب) هست و «شخصی‌سازی کامل رنگ‌ها» همه‌چیز را با سلیقهٔ خودت عوض می‌کند.</li>
+          <li>در تنظیمات «تم خودکار روز و شب» را روشن کن و یک تم روشن برای روز و یک تم تیره برای شب انتخاب کن؛ برنامه سر طلوع و غروب یا ساعت‌های دلخواه خودش بین‌شان جابه‌جا می‌شود و تا وقتی روشن است انتخاب دستی تم کنار می‌رود.</li>
           <li>یک اتصال را انتخاب کن و «نوشتن روی خط» را بزن تا متن روی خود خط، وسط آن و در راستای خط بنشیند.</li>
           <li>نمای «یادداشت»: یادداشت با تاریخ و ساعت شمسی، عکس، ویس، دسته و برچسب؛ مثل Notes گوشی، با سنجاق و جست‌وجو.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>

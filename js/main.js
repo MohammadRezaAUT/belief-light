@@ -94,16 +94,35 @@ const tcAccent = $('tc-accent');
 const tcReason = $('tc-reason');
 const tcSpecA = $('tc-spec-a');
 const tcSpecB = $('tc-spec-b');
+const prefAutoThemeEl = $('pref-auto-theme');
+const autoDaySelect = $('auto-day-theme');
+const autoNightSelect = $('auto-night-theme');
+const autoModeSunBtn = $('auto-mode-sun');
+const autoModeCustomBtn = $('auto-mode-custom');
+const autoSunInfoEl = $('auto-sun-info');
+const autoCustomTimesEl = $('auto-custom-times');
+const autoDayStartEl = $('auto-day-start');
+const autoNightStartEl = $('auto-night-start');
+const autoThemeStateEl = $('auto-theme-state');
 const viewSwitchBtns = [...document.querySelectorAll('[data-mode]')];
 
 const PREFS_KEY = 'belief-light:prefs';
 const CURVE_SCALES = [0.5, 1, 1.8, 2.6];
+const DEFAULT_GEO = { lat: 35.6892, lon: 51.389 };
 let showFull = false;
 let smooth = true;
 let curveScale = 1;
 let minimapEnabled = true;
 let themeId = 'amber';
 let customColors = null;
+let autoTheme = false;
+let autoDayTheme = 'paper';
+let autoNightTheme = 'amber';
+let autoSchedule = 'sun';
+let autoDayStart = '07:00';
+let autoNightStart = '19:00';
+let autoGeo = null;
+let appliedThemeId = '';
 try {
   const raw = localStorage.getItem(PREFS_KEY);
   if (raw) {
@@ -114,6 +133,15 @@ try {
     minimapEnabled = p.minimap !== false;
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
+    autoTheme = !!p.autoTheme;
+    if (typeof p.autoDayTheme === 'string' && THEME_ORDER.includes(p.autoDayTheme)) autoDayTheme = p.autoDayTheme;
+    if (typeof p.autoNightTheme === 'string' && THEME_ORDER.includes(p.autoNightTheme)) autoNightTheme = p.autoNightTheme;
+    if (p.autoSchedule === 'custom') autoSchedule = 'custom';
+    if (typeof p.autoDayStart === 'string' && normHM(p.autoDayStart)) autoDayStart = normHM(p.autoDayStart);
+    if (typeof p.autoNightStart === 'string' && normHM(p.autoNightStart)) autoNightStart = normHM(p.autoNightStart);
+    if (p.autoGeo && Number.isFinite(Number(p.autoGeo.lat)) && Number.isFinite(Number(p.autoGeo.lon))) {
+      autoGeo = { lat: Number(p.autoGeo.lat), lon: Number(p.autoGeo.lon) };
+    }
   }
 } catch (err) { /* ignore */ }
 
@@ -121,11 +149,14 @@ function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       showFull, smooth, curve: curveScale, minimap: minimapEnabled, theme: themeId, custom: customColors,
+      autoTheme, autoDayTheme, autoNightTheme, autoSchedule,
+      autoDayStart, autoNightStart, autoGeo,
     }));
   } catch (err) { /* ignore */ }
 }
 
-let themeObj = buildTheme(themeId, customColors);
+let themeObj = buildTheme(effectiveThemeId(), customColors);
+appliedThemeId = themeObj.id;
 
 function applyThemeVars(t) {
   const root = document.documentElement;
@@ -1791,6 +1822,179 @@ store.subscribe((kind, info) => {
   cv.requestRender();
 });
 
+// ---------- automatic day & night theme ----------
+
+function parseHM(value) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(mi) || h < 0 || h > 23 || mi < 0 || mi > 59) return null;
+  return h * 60 + mi;
+}
+
+function normHM(value) {
+  const mins = parseHM(value);
+  if (mins === null) return '';
+  return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+}
+
+function formatMins(mins) {
+  const m = ((Math.round(mins) % 1440) + 1440) % 1440;
+  return store.faNum(String(Math.floor(m / 60)).padStart(2, '0')) + ':' +
+    store.faNum(String(m % 60).padStart(2, '0'));
+}
+
+function inDayRange(mins, dayStart, nightStart) {
+  if (dayStart === nightStart) return true;
+  if (dayStart < nightStart) return mins >= dayStart && mins < nightStart;
+  return mins >= dayStart || mins < nightStart;
+}
+
+function dayOfYearUTC(y, m, d) {
+  return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86400000);
+}
+
+function sunTimesFor(date, lat, lon) {
+  const doy = dayOfYearUTC(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  const gamma = (2 * Math.PI / 365) * (doy - 1 + 0.5);
+  const eqtime = 229.18 * (0.000075
+    + 0.001868 * Math.cos(gamma)
+    - 0.032077 * Math.sin(gamma)
+    - 0.014615 * Math.cos(2 * gamma)
+    - 0.040849 * Math.sin(2 * gamma));
+  const decl = 0.006918
+    - 0.399912 * Math.cos(gamma)
+    + 0.070257 * Math.sin(gamma)
+    - 0.006758 * Math.cos(2 * gamma)
+    + 0.000907 * Math.sin(2 * gamma)
+    - 0.002697 * Math.cos(3 * gamma)
+    + 0.00148 * Math.sin(3 * gamma);
+  const latRad = lat * Math.PI / 180;
+  const zenith = 90.833 * Math.PI / 180;
+  const cosH = (Math.cos(zenith) - Math.sin(latRad) * Math.sin(decl)) /
+    (Math.cos(latRad) * Math.cos(decl));
+  if (cosH >= 1) return { polar: 'night' };
+  if (cosH <= -1) return { polar: 'day' };
+  const ha = Math.acos(cosH) * 180 / Math.PI;
+  const tz = -date.getTimezoneOffset();
+  const wrap = (v) => ((v % 1440) + 1440) % 1440;
+  return {
+    sunrise: wrap(720 - 4 * (lon + ha) - eqtime + tz),
+    sunset: wrap(720 - 4 * (lon - ha) - eqtime + tz),
+  };
+}
+
+function autoPeriod(now) {
+  const date = now || new Date();
+  const mins = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+  if (autoSchedule === 'sun') {
+    const geo = autoGeo || DEFAULT_GEO;
+    const t = sunTimesFor(date, geo.lat, geo.lon);
+    if (t.polar === 'day') return { isDay: true, polar: 'day', date };
+    if (t.polar === 'night') return { isDay: false, polar: 'night', date };
+    return { isDay: inDayRange(mins, t.sunrise, t.sunset), sunrise: t.sunrise, sunset: t.sunset, date };
+  }
+  const dayStart = parseHM(autoDayStart);
+  const nightStart = parseHM(autoNightStart);
+  return {
+    isDay: inDayRange(mins, dayStart === null ? 7 * 60 : dayStart, nightStart === null ? 19 * 60 : nightStart),
+    date,
+  };
+}
+
+function effectiveThemeId() {
+  if (!autoTheme) return themeId;
+  const p = autoPeriod(new Date());
+  return p.isDay ? autoDayTheme : autoNightTheme;
+}
+
+function requestAutoGeo() {
+  if (autoGeo) return;
+  if (!navigator.geolocation || !navigator.geolocation.getCurrentPosition) return;
+  try {
+    navigator.geolocation.getCurrentPosition((pos) => {
+      if (!pos || !pos.coords) return;
+      const lat = Number(pos.coords.latitude), lon = Number(pos.coords.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      autoGeo = { lat, lon };
+      if (autoTheme && autoSchedule === 'sun') applyThemeState();
+      else {
+        savePrefs();
+        refreshAutoThemeUi();
+      }
+    }, () => { /* fall back to Tehran */ }, { timeout: 8000, maximumAge: 24 * 60 * 60 * 1000 });
+  } catch (err) { /* ignore */ }
+}
+
+function buildAutoThemeSelects() {
+  const fill = (select, current, wantLight) => {
+    if (!select) return;
+    select.textContent = '';
+    for (const id of THEME_ORDER) {
+      const t = buildTheme(id, id === 'custom' ? customColors : null);
+      if (!!t.canvas.light !== wantLight && id !== current) continue;
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = t.name;
+      select.append(opt);
+    }
+    if (![...select.options].some((o) => o.value === current)) {
+      const t = buildTheme(current, current === 'custom' ? customColors : null);
+      const opt = document.createElement('option');
+      opt.value = current;
+      opt.textContent = t.name;
+      select.append(opt);
+    }
+    select.value = current;
+  };
+  fill(autoDaySelect, autoDayTheme, true);
+  fill(autoNightSelect, autoNightTheme, false);
+}
+
+function updateAutoThemeStatus() {
+  if (autoSunInfoEl) {
+    if (autoSchedule === 'sun') {
+      const p = autoPeriod(new Date());
+      const geoNote = autoGeo ? '' : ' (برای تهران)';
+      if (p.polar === 'day') autoSunInfoEl.textContent = 'این روزها خورشید غروب نمی‌کند.' + geoNote;
+      else if (p.polar === 'night') autoSunInfoEl.textContent = 'این روزها خورشید طلوع نمی‌کند.' + geoNote;
+      else autoSunInfoEl.textContent = 'امروز طلوع ' + formatMins(p.sunrise) + ' و غروب ' + formatMins(p.sunset) + geoNote;
+      autoSunInfoEl.classList.remove('hidden');
+    } else {
+      autoSunInfoEl.classList.add('hidden');
+    }
+  }
+  if (autoThemeStateEl) {
+    if (!autoTheme) {
+      autoThemeStateEl.textContent = 'تم خودکار خاموش است؛ تم دستی انتخاب‌شده فعال می‌ماند.';
+    } else {
+      const p = autoPeriod(new Date());
+      const themeName = buildTheme(effectiveThemeId(), customColors).name;
+      autoThemeStateEl.textContent = 'تم خودکار روشن است؛ الان ' + (p.isDay ? 'روز' : 'شب') +
+        ' است و «' + themeName + '» فعال است.';
+    }
+  }
+}
+
+function refreshAutoThemeUi() {
+  if (prefAutoThemeEl) prefAutoThemeEl.checked = autoTheme;
+  if (autoDaySelect) autoDaySelect.value = autoDayTheme;
+  if (autoNightSelect) autoNightSelect.value = autoNightTheme;
+  const sunMode = autoSchedule === 'sun';
+  if (autoModeSunBtn) {
+    autoModeSunBtn.classList.toggle('active-soft', sunMode);
+    autoModeSunBtn.setAttribute('aria-pressed', sunMode ? 'true' : 'false');
+  }
+  if (autoModeCustomBtn) {
+    autoModeCustomBtn.classList.toggle('active-soft', !sunMode);
+    autoModeCustomBtn.setAttribute('aria-pressed', !sunMode ? 'true' : 'false');
+  }
+  if (autoCustomTimesEl) autoCustomTimesEl.classList.toggle('hidden', sunMode);
+  if (autoDayStartEl) autoDayStartEl.value = autoDayStart;
+  if (autoNightStartEl) autoNightStartEl.value = autoNightStart;
+  updateAutoThemeStatus();
+}
+
 // ---------- themes & colours ----------
 
 let themeTileBtns = new Map();
@@ -1820,14 +2024,17 @@ function readCustomInputs() {
 }
 
 function refreshThemeTiles() {
+  const activeId = effectiveThemeId();
   for (const [id, btn] of themeTileBtns) {
-    btn.classList.toggle('active', id === themeId);
-    btn.setAttribute('aria-pressed', id === themeId ? 'true' : 'false');
+    btn.classList.toggle('active', id === activeId);
+    btn.setAttribute('aria-pressed', id === activeId ? 'true' : 'false');
   }
 }
 
 function applyThemeState() {
-  themeObj = buildTheme(themeId, customColors);
+  const activeId = effectiveThemeId();
+  appliedThemeId = activeId;
+  themeObj = buildTheme(activeId, customColors);
   applyThemeVars(themeObj);
   cv.setTheme(themeObj.canvas);
   actionWorld.setLights(lights);
@@ -1840,6 +2047,7 @@ function applyThemeState() {
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
+  refreshAutoThemeUi();
   savePrefs();
   cv.requestRender();
 }
@@ -1847,6 +2055,13 @@ function applyThemeState() {
 function applyThemeById(id) {
   themeId = THEME_ORDER.includes(id) ? id : 'amber';
   if (themeId === 'custom' && !customColors) customColors = defaultCustomColors();
+  if (autoTheme) {
+    savePrefs();
+    refreshThemeTiles();
+    refreshAutoThemeUi();
+    toast('تم خودکار روشن است؛ تم دستی وقتی خاموشش کنی اعمال می‌شود');
+    return;
+  }
   applyThemeState();
 }
 
@@ -1854,12 +2069,13 @@ function buildThemeList() {
   if (!themeListEl) return;
   themeListEl.textContent = '';
   themeTileBtns = new Map();
+  const activeId = effectiveThemeId();
   for (const id of THEME_ORDER) {
     const t = buildTheme(id, id === 'custom' ? customColors : null);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'theme-tile' + (id === themeId ? ' active' : '');
-    btn.setAttribute('aria-pressed', id === themeId ? 'true' : 'false');
+    btn.className = 'theme-tile' + (id === activeId ? ' active' : '');
+    btn.setAttribute('aria-pressed', id === activeId ? 'true' : 'false');
     btn.dataset.theme = id;
 
     const sw = document.createElement('span');
@@ -1894,12 +2110,70 @@ function buildThemeList() {
 function onCustomColorInput() {
   customColors = readCustomInputs();
   themeId = 'custom';
+  buildAutoThemeSelects();
   applyThemeState();
 }
 
 for (const input of [tcBg, tcPanel, tcInk, tcAccent, tcReason, tcSpecA, tcSpecB]) {
   if (input) input.addEventListener('input', onCustomColorInput);
 }
+
+if (prefAutoThemeEl) {
+  prefAutoThemeEl.checked = autoTheme;
+  prefAutoThemeEl.addEventListener('change', () => {
+    autoTheme = prefAutoThemeEl.checked;
+    if (autoTheme && autoSchedule === 'sun' && !autoGeo) requestAutoGeo();
+    applyThemeState();
+    toast(autoTheme ? 'تم خودکار روز و شب روشن شد' : 'تم خودکار خاموش شد؛ تم دستی برگشت');
+  });
+}
+
+if (autoDaySelect) {
+  autoDaySelect.addEventListener('change', () => {
+    const id = autoDaySelect.value;
+    if (!THEME_ORDER.includes(id)) return;
+    autoDayTheme = id;
+    applyThemeState();
+  });
+}
+
+if (autoNightSelect) {
+  autoNightSelect.addEventListener('change', () => {
+    const id = autoNightSelect.value;
+    if (!THEME_ORDER.includes(id)) return;
+    autoNightTheme = id;
+    applyThemeState();
+  });
+}
+
+if (autoModeSunBtn) {
+  autoModeSunBtn.addEventListener('click', () => {
+    autoSchedule = 'sun';
+    if (autoTheme && !autoGeo) requestAutoGeo();
+    applyThemeState();
+  });
+}
+
+if (autoModeCustomBtn) {
+  autoModeCustomBtn.addEventListener('click', () => {
+    autoSchedule = 'custom';
+    applyThemeState();
+  });
+}
+
+function onAutoTimeChange(which) {
+  if (which === 'day' && autoDayStartEl) {
+    const v = normHM(autoDayStartEl.value);
+    if (v) autoDayStart = v;
+  } else if (which === 'night' && autoNightStartEl) {
+    const v = normHM(autoNightStartEl.value);
+    if (v) autoNightStart = v;
+  }
+  applyThemeState();
+}
+
+if (autoDayStartEl) autoDayStartEl.addEventListener('change', () => onAutoTimeChange('day'));
+if (autoNightStartEl) autoNightStartEl.addEventListener('change', () => onAutoTimeChange('night'));
 
 // ---------- settings & sync ----------
 
@@ -1920,6 +2194,8 @@ function openSettings() {
   if (prefSmoothEl) prefSmoothEl.checked = smooth;
   if (prefMinimapEl) prefMinimapEl.checked = minimapEnabled;
   refreshCurveBtns();
+  buildAutoThemeSelects();
+  refreshAutoThemeUi();
   refreshThemeTiles();
   fillCustomInputs();
   settingsEl.classList.remove('hidden');
@@ -2388,25 +2664,42 @@ function checkDailyReset() {
   focus.refresh();
 }
 
+function checkAutoTheme() {
+  if (!autoTheme) return;
+  if (effectiveThemeId() !== appliedThemeId) {
+    applyThemeState();
+    return;
+  }
+  if (!settingsEl.classList.contains('hidden')) updateAutoThemeStatus();
+}
+
 window.addEventListener('resize', () => { positionFloating(); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', () => { positionFloating(); });
 }
 window.addEventListener('pagehide', () => { store.flushSave(); });
 window.addEventListener('focus', checkDailyReset);
+window.addEventListener('focus', checkAutoTheme);
 setInterval(checkDailyReset, 60 * 1000);
+setInterval(checkAutoTheme, 60 * 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') store.flushSave();
-  else checkDailyReset();
+  else {
+    checkDailyReset();
+    checkAutoTheme();
+  }
 });
 
 // ---------- start ----------
 
 if (!customColors) customColors = defaultCustomColors();
-themeObj = buildTheme(themeId, customColors);
+buildAutoThemeSelects();
+themeObj = buildTheme(effectiveThemeId(), customColors);
+appliedThemeId = themeObj.id;
 applyThemeVars(themeObj);
 cv.setTheme(themeObj.canvas);
 buildThemeList();
+refreshAutoThemeUi();
 cv.setShowFull(showFull);
 cv.setSmooth(smooth);
 cv.setCurveScale(curveScale);
