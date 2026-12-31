@@ -4051,3 +4051,136 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   color: rgb(var(--th-accent2));
   box-shadow: none;
 }
+
+/* ---------- the achievements page ---------- */
+
+.achievements {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background:
+    radial-gradient(circle at 50% 6%, rgba(var(--th-accent), 0.1) 0%, rgba(var(--th-reason), 0.05) 38%, rgba(var(--th-page), 0) 68%),
+    rgba(var(--th-page), 0.86);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+.achievements.hidden { display: none !important; }
+.achievements-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(74px + env(safe-area-inset-top)) 16px calc(46px + env(safe-area-inset-bottom));
+}
+.ach-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.ach-kicker { margin-bottom: 4px; font-size: 12px; color: rgb(var(--th-accent)); }
+.ach-title {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  color: rgb(var(--th-accent2));
+  text-shadow: 0 0 24px rgba(var(--th-glow), 0.3);
+}
+.ach-count {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: rgba(var(--th-ink), 0.62);
+  font-variant-numeric: tabular-nums;
+}
+.ach-back { flex: 0 0 auto; }
+.ach-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 620px) {
+  .ach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ach-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.74);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+.ach-card.unlocked {
+  border-color: rgba(var(--ach-rgb, 255, 198, 120), 0.45);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(var(--ach-rgb, 255, 198, 120), 0.18) 0%, rgba(var(--ach-rgb, 255, 198, 120), 0.04) 55%, rgba(var(--th-panel), 0.78) 100%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), 0 0 22px rgba(var(--ach-rgb, 255, 198, 120), 0.16);
+}
+.ach-card.locked {
+  opacity: 0.72;
+  background: rgba(var(--th-panel2), 0.55);
+  border-color: rgba(var(--th-border), 0.08);
+  box-shadow: none;
+}
+.ach-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid rgba(var(--ach-rgb, 255, 198, 120), 0.35);
+  background: rgba(var(--ach-rgb, 255, 198, 120), 0.12);
+  color: rgb(var(--ach-rgb, 255, 198, 120));
+}
+.ach-icon svg { width: 23px; height: 23px; }
+.ach-card.locked .ach-icon {
+  border-color: rgba(var(--th-border), 0.12);
+  background: rgba(var(--th-panel), 0.4);
+  color: rgba(var(--th-ink), 0.45);
+}
+.ach-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: rgb(var(--th-accent2));
+}
+.ach-card.locked .ach-card-title { color: rgba(var(--th-ink), 0.7); }
+.ach-card-desc {
+  flex: 1;
+  font-size: 11.5px;
+  line-height: 1.85;
+  color: rgba(var(--th-ink), 0.62);
+}
+.ach-card-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: rgba(var(--th-ink), 0.55);
+  font-variant-numeric: tabular-nums;
+}
+.ach-card.unlocked .ach-card-status { color: rgb(var(--ach-rgb, 255, 198, 120)); }
+.ach-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+}
+.ach-lock-icon svg { width: 100%; height: 100%; }
+@media (max-width: 430px) {
+  .ach-title { font-size: 20px; }
+  .achievements-inner { padding-left: 12px; padding-right: 12px; }
+  .ach-card { padding: 12px; }
+  .ach-icon { width: 36px; height: 36px; border-radius: 12px; }
+  .ach-icon svg { width: 20px; height: 20px; }
+}

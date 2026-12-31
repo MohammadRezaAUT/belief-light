@@ -16,6 +16,7 @@ import { createReview } from './review.js';
 import { createReframe } from './reframe.js';
 import { createTimeline } from './timeline.js';
 import { createCalendar } from './calendar.js';
+import { createAchievements } from './achievements.js';
 import { createBeliefVoice } from './voicecard.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBookletMarkdown } from './markdown.js';
@@ -58,6 +59,7 @@ const reviewRoot = $('review');
 const reframeRoot = $('reframe');
 const timelineRoot = $('timeline');
 const calendarRoot = $('calendar');
+const achievementsRoot = $('achievements');
 const reasonSheetEl = $('reason-sheet');
 const reasonSheetTitle = $('reason-sheet-title');
 const reasonSheetList = $('reason-sheet-list');
@@ -258,6 +260,10 @@ const calendar = createCalendar({
   getDailyGoal() { return dailyGoal; },
 });
 
+const achievements = createAchievements({
+  onBack() { setMode('progress'); },
+});
+
 const voice = createBeliefVoice({
   onToast(message) { toast(message); },
   onChange() {
@@ -373,7 +379,7 @@ async function askDelete(message, action) {
 // ---------- mode switch ----------
 
 function setMode(next) {
-  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe' && next !== 'timeline' && next !== 'calendar') return;
+  if (next !== 'beliefs' && next !== 'action' && next !== 'intention' && next !== 'notes' && next !== 'today' && next !== 'progress' && next !== 'weekly' && next !== 'archive' && next !== 'review' && next !== 'reframe' && next !== 'timeline' && next !== 'calendar' && next !== 'achievements') return;
   if (mode === next) return;
 
   const leavingIntention = mode === 'intention';
@@ -386,6 +392,7 @@ function setMode(next) {
   const leavingReframe = mode === 'reframe';
   const leavingTimeline = mode === 'timeline';
   const leavingCalendar = mode === 'calendar';
+  const leavingAchievements = mode === 'achievements';
   const enteringIntention = next === 'intention';
   const enteringNotes = next === 'notes';
   const enteringToday = next === 'today';
@@ -396,11 +403,12 @@ function setMode(next) {
   const enteringReframe = next === 'reframe';
   const enteringTimeline = next === 'timeline';
   const enteringCalendar = next === 'calendar';
+  const enteringAchievements = next === 'achievements';
   mode = next;
 
   syncZoomHudVisibility();
 
-  const tabMode = (mode === 'weekly' || mode === 'calendar') ? 'progress' : (mode === 'review' ? 'today' : ((mode === 'reframe' || mode === 'timeline') ? 'beliefs' : mode));
+  const tabMode = (mode === 'weekly' || mode === 'calendar' || mode === 'achievements') ? 'progress' : (mode === 'review' ? 'today' : ((mode === 'reframe' || mode === 'timeline') ? 'beliefs' : mode));
   for (const b of viewSwitchBtns) {
     const on = b.dataset.mode === tabMode;
     b.classList.toggle('active', on);
@@ -454,6 +462,10 @@ function setMode(next) {
   if (leavingCalendar) {
     calendar.deactivate();
     calendarRoot.setAttribute('aria-hidden', 'true');
+  }
+  if (leavingAchievements) {
+    achievements.deactivate();
+    achievementsRoot.setAttribute('aria-hidden', 'true');
   }
 
   if (enteringToday) {
@@ -547,6 +559,18 @@ function setMode(next) {
     calendarRoot.classList.remove('hidden');
     calendarRoot.setAttribute('aria-hidden', 'false');
     calendar.activate();
+    updateIntro();
+    cv.requestRender();
+    return;
+  }
+
+  if (enteringAchievements) {
+    hideToolbar();
+    cv.clearSelection();
+    fabEl.classList.add('hidden');
+    achievementsRoot.classList.remove('hidden');
+    achievementsRoot.setAttribute('aria-hidden', 'false');
+    achievements.activate();
     updateIntro();
     cv.requestRender();
     return;
@@ -1762,7 +1786,7 @@ function positionFloating() {
 function updateIntro() {
   const hasAny = store.listBeliefs().length > 0;
   const composing = !composerEl.classList.contains('hidden');
-  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe' || mode === 'timeline' || mode === 'calendar');
+  introEl.classList.toggle('gone', hasAny || composing || mode === 'intention' || mode === 'notes' || mode === 'today' || mode === 'progress' || mode === 'weekly' || mode === 'archive' || mode === 'review' || mode === 'reframe' || mode === 'timeline' || mode === 'calendar' || mode === 'achievements');
 }
 
 // ---------- store subscription ----------
@@ -1784,7 +1808,10 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') return;
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') {
+    if (kind === 'note' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') achievements.refresh();
+    return;
+  }
 
   if (kind !== 'move') {
     lights = store.computeLights();
@@ -1838,6 +1865,7 @@ store.subscribe((kind, info) => {
   }
 
   updateIntro();
+  achievements.refresh();
   cv.requestRender();
 });
 
@@ -2063,6 +2091,7 @@ function applyThemeState() {
   weekly.refresh();
   archive.setLights(lights);
   calendar.refresh();
+  achievements.refresh();
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -2524,6 +2553,7 @@ $('open-archive-shelf').addEventListener('click', () => {
 $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 $('progress-journey-btn').addEventListener('click', () => journey.open());
 $('progress-calendar-btn').addEventListener('click', () => setMode('calendar'));
+$('progress-achievements-btn').addEventListener('click', () => setMode('achievements'));
 $('today-review-btn').addEventListener('click', () => setMode('review'));
 
 $('export-json').addEventListener('click', () => {
