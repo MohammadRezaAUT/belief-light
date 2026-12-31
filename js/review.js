@@ -1,9 +1,37 @@
-// Belief Light — the «مرور امروز» page: due reasons first, then every other
-// live reason in a stable order; edit and add reasons right inside the review.
+// Belief Light — the «مرور» page: every live reason in a stable endless cycle.
+// A single «مرور شد» button counts each review and moves on; after the last
+// card the cycle wraps to the first belief's first reason. The position is
+// remembered for the same local day and resets on a new day.
 
 import {
-  listReviewQueue, reviewReason, setText, addReason, nextReasonPosition, getReason, getBelief, faNum,
+  listReviewQueue, markReasonReviewed, getReasonReviewCount,
+  setText, addReason, nextReasonPosition, getReason, getBelief, faNum,
 } from './store.js';
+
+const CYCLE_KEY = 'belief-light:review-cycle';
+
+function localDayKey(d = new Date()) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
+function readCycle() {
+  try {
+    const raw = localStorage.getItem(CYCLE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p && typeof p.day === 'string' && typeof p.nextReasonId === 'string') return p;
+  } catch (err) { /* ignore */ }
+  return null;
+}
+
+function writeCycle(day, nextReasonId) {
+  try {
+    if (!day || !nextReasonId) localStorage.removeItem(CYCLE_KEY);
+    else localStorage.setItem(CYCLE_KEY, JSON.stringify({ day, nextReasonId }));
+  } catch (err) { /* ignore */ }
+}
 
 export function createReview({ onToast } = {}) {
   const root = document.getElementById('review');
@@ -12,17 +40,22 @@ export function createReview({ onToast } = {}) {
 
   let active = false;
   let queue = [];
-  let done = 0;
-  let total = 0;
+  let index = 0;
+  let cycleDay = '';
   let editingId = '';
   let addingFor = '';
 
   function toast(msg) { if (onToast) onToast(msg); }
 
+  function currentItem() {
+    return queue[index] || null;
+  }
+
   function updateProgress() {
     if (!fillEl) return;
-    let pct = 0;
-    if (total > 0) pct = Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+    const pct = queue.length > 0
+      ? Math.max(0, Math.min(100, Math.round((index / queue.length) * 100)))
+      : 0;
     fillEl.style.width = pct + '%';
   }
 
@@ -31,23 +64,6 @@ export function createReview({ onToast } = {}) {
     chip.className = 'review-chip' + (cls ? ' ' + cls : '');
     chip.textContent = text;
     return chip;
-  }
-
-  function renderCompletion() {
-    const box = document.createElement('div');
-    box.className = 'review-empty review-finish';
-    const title = document.createElement('p');
-    title.className = 'review-finish-title';
-    title.textContent = 'همهٔ دلیل‌ها را مرور کردی';
-    const sub = document.createElement('p');
-    sub.textContent = faNum(done) + ' دلیل را در این نشست مرور کردی؛ نورشان تازه شد.';
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'btn primary review-finish-btn';
-    again.textContent = 'مرور دوباره';
-    again.addEventListener('click', startSession);
-    box.append(title, sub, again);
-    bodyEl.append(box);
   }
 
   function renderEmpty() {
@@ -130,10 +146,9 @@ export function createReview({ onToast } = {}) {
       const pos = nextReasonPosition(belief.id, null);
       const reason = addReason(belief.id, null, text, pos.x, pos.y);
       if (!reason) return;
-      queue.push({ reason, belief, due: false });
-      total = queue.length;
+      queue.push({ reason, belief });
       addingFor = '';
-      toast('دلیل تازه به همین نشست اضافه شد');
+      toast('دلیل تازه به انتهای همین دور اضافه شد');
       render();
     };
     save.addEventListener('click', submit);
@@ -150,38 +165,88 @@ export function createReview({ onToast } = {}) {
     requestAnimationFrame(() => { try { ta.focus({ preventScroll: true }); } catch (err) { /* ignore */ } });
   }
 
+  function answerCurrent() {
+    if (!active || !queue.length) return;
+    if (localDayKey() !== cycleDay) {
+      startCycle(true);
+      return;
+    }
+    const cur = currentItem();
+    if (!cur) return;
+    if (!getReason(cur.reason.id) || !getBelief(cur.belief.id)) {
+      refresh();
+      return;
+    }
+    markReasonReviewed(cur.reason.id);
+    editingId = '';
+    addingFor = '';
+    if (index >= queue.length - 1) {
+      index = 0;
+      writeCycle(cycleDay, queue[0] ? queue[0].reason.id : '');
+      toast('همهٔ دلیل‌ها مرور شدند؛ از اولین باور شروع شد');
+    } else {
+      index += 1;
+      writeCycle(cycleDay, queue[index] ? queue[index].reason.id : '');
+    }
+    render();
+  }
+
   function render() {
     if (!active || !bodyEl) return;
     updateProgress();
     bodyEl.textContent = '';
+
     if (!queue.length) {
-      if (total > 0 && done >= total) renderCompletion();
-      else renderEmpty();
+      writeCycle('', '');
+      renderEmpty();
       return;
     }
-    const item = queue[0];
+    let item = currentItem();
+    if (!item || !getReason(item.reason.id) || !getBelief(item.belief.id)) {
+      queue = listReviewQueue();
+      index = 0;
+      if (!queue.length) {
+        writeCycle('', '');
+        renderEmpty();
+        return;
+      }
+      item = queue[index];
+      writeCycle(cycleDay, item.reason.id);
+    }
+
+    const reason = getReason(item.reason.id);
+    const belief = getBelief(item.belief.id);
+    if (!reason || !belief) {
+      render();
+      return;
+    }
+    const count = getReasonReviewCount(reason);
+
     const card = document.createElement('div');
     card.className = 'review-card';
 
     const chips = document.createElement('div');
     chips.className = 'review-chips';
-    chips.append(makeChip(item.due ? 'سررسید' : 'مرور دوره‌ای', item.due ? 'due' : 'extra'));
+    chips.append(makeChip(
+      count > 0 ? faNum(count) + ' بار مرور شده' : 'هنوز مرور نشده',
+      count > 0 ? 'reviewed' : 'extra'
+    ));
     const countChip = document.createElement('span');
     countChip.className = 'review-count';
-    countChip.textContent = faNum(done + 1) + ' از ' + faNum(total);
+    countChip.textContent = faNum(index + 1) + ' از ' + faNum(queue.length);
     chips.append(countChip);
     card.append(chips);
 
     const text = document.createElement('div');
     text.className = 'review-reason-text';
-    text.textContent = item.reason.text || '';
-    const belief = document.createElement('div');
-    belief.className = 'review-belief-name';
-    belief.textContent = 'برای باور: ' + (item.belief.text || '');
-    card.append(text, belief);
+    text.textContent = reason.text || '';
+    const beliefEl = document.createElement('div');
+    beliefEl.className = 'review-belief-name';
+    beliefEl.textContent = 'برای باور: ' + (belief.text || '');
+    card.append(text, beliefEl);
 
-    if (editingId === item.reason.id) renderEditForm(card, item);
-    else if (addingFor === item.belief.id) renderAddForm(card, item);
+    if (editingId === reason.id) renderEditForm(card, { reason, belief });
+    else if (addingFor === belief.id) renderAddForm(card, { reason, belief });
     else {
       const sub = document.createElement('div');
       sub.className = 'review-subactions';
@@ -191,7 +256,7 @@ export function createReview({ onToast } = {}) {
       editBtn.textContent = 'ویرایش دلیل';
       editBtn.addEventListener('click', () => {
         addingFor = '';
-        editingId = item.reason.id;
+        editingId = reason.id;
         render();
       });
       const addBtn = document.createElement('button');
@@ -200,7 +265,7 @@ export function createReview({ onToast } = {}) {
       addBtn.textContent = 'افزودن دلیل';
       addBtn.addEventListener('click', () => {
         editingId = '';
-        addingFor = item.belief.id;
+        addingFor = belief.id;
         render();
       });
       sub.append(editBtn, addBtn);
@@ -208,41 +273,72 @@ export function createReview({ onToast } = {}) {
     }
     bodyEl.append(card);
 
-    if (editingId === item.reason.id || addingFor === item.belief.id) return;
+    if (editingId === reason.id || addingFor === belief.id) return;
 
     const actions = document.createElement('div');
     actions.className = 'review-actions';
-    const remembered = document.createElement('button');
-    remembered.type = 'button';
-    remembered.className = 'btn primary review-btn';
-    remembered.textContent = 'یادم بود';
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'btn review-btn';
-    again.textContent = 'دوباره ببینم';
-    const answer = (ok) => {
-      const cur = queue.shift();
-      if (!cur) return;
-      reviewReason(cur.reason.id, ok);
-      done += 1;
-      editingId = '';
-      addingFor = '';
-      render();
-    };
-    remembered.addEventListener('click', () => answer(true));
-    again.addEventListener('click', () => answer(false));
-    actions.append(remembered, again);
+    const reviewed = document.createElement('button');
+    reviewed.type = 'button';
+    reviewed.className = 'btn primary review-btn review-btn-single';
+    reviewed.textContent = 'مرور شد';
+    reviewed.addEventListener('click', answerCurrent);
+    actions.append(reviewed);
     bodyEl.append(actions);
   }
 
-  function startSession() {
-    queue = listReviewQueue();
-    done = 0;
-    total = queue.length;
+  function startCycle(reset = false) {
+    cycleDay = localDayKey();
     editingId = '';
     addingFor = '';
+    queue = listReviewQueue();
+    index = 0;
+    if (!queue.length) {
+      writeCycle('', '');
+      render();
+      return;
+    }
+    if (!reset) {
+      const saved = readCycle();
+      if (saved && saved.day === cycleDay) {
+        const found = queue.findIndex((it) => it.reason.id === saved.nextReasonId);
+        if (found >= 0) index = found;
+      }
+    }
+    writeCycle(cycleDay, queue[index].reason.id);
     render();
   }
+
+  function refresh() {
+    if (!active) return;
+    if (localDayKey() !== cycleDay) {
+      startCycle(true);
+      return;
+    }
+    const cur = currentItem();
+    if (editingId || addingFor) {
+      if (cur && getReason(cur.reason.id) && getBelief(cur.belief.id)) return;
+      editingId = '';
+      addingFor = '';
+    }
+    const currentId = cur ? cur.reason.id : '';
+    const nextQueue = listReviewQueue();
+    if (!nextQueue.length) {
+      queue = [];
+      index = 0;
+      writeCycle('', '');
+      render();
+      return;
+    }
+    const found = currentId ? nextQueue.findIndex((it) => it.reason.id === currentId) : -1;
+    queue = nextQueue;
+    index = found >= 0 ? found : 0;
+    writeCycle(cycleDay, queue[index].reason.id);
+    render();
+  }
+
+  setInterval(() => {
+    if (active && localDayKey() !== cycleDay) startCycle(true);
+  }, 30000);
 
   return {
     activate() {
@@ -250,32 +346,20 @@ export function createReview({ onToast } = {}) {
       root.classList.remove('hidden');
       root.setAttribute('aria-hidden', 'false');
       root.scrollTop = 0;
-      startSession();
+      startCycle(false);
     },
     deactivate() {
       active = false;
       queue = [];
+      index = 0;
       editingId = '';
       addingFor = '';
       root.classList.add('hidden');
       root.setAttribute('aria-hidden', 'true');
     },
-    refresh() {
-      if (!active) return;
-      if (editingId || addingFor) {
-        const current = queue[0];
-        if (current && getReason(current.reason.id) && getBelief(current.belief.id)) return;
-        editingId = '';
-        addingFor = '';
-      }
-      const liveQueue = queue.filter((it) => getReason(it.reason.id) && getBelief(it.belief.id));
-      if (liveQueue.length !== queue.length) {
-        const removed = queue.length - liveQueue.length;
-        queue = liveQueue;
-        total = Math.max(0, total - removed);
-        if (done > total) done = total;
-      }
-      render();
+    refresh,
+    checkDay() {
+      if (active && localDayKey() !== cycleDay) startCycle(true);
     },
   };
 }

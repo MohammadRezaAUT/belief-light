@@ -630,6 +630,7 @@ export function addReason(beliefId, parentId, text, x, y) {
   const r = {
     id: uid('r'), beliefId, parentId: parentId || null, text: text.trim(),
     tag: '', brief: false, bend: null, reviewStep: -1, reviewDue: 0,
+    reviewCount: 0, reviewedAt: 0,
     x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.reasons[r.id] = r;
@@ -637,7 +638,7 @@ export function addReason(beliefId, parentId, text, x, y) {
   return r;
 }
 
-// ---------- spaced review of reasons ----------
+// ---------- continuous review of reasons ----------
 
 export function reasonIsDue(reason, now = Date.now()) {
   if (!reason || reason.deleted) return false;
@@ -645,18 +646,18 @@ export function reasonIsDue(reason, now = Date.now()) {
   return Number(reason.reviewDue) <= now;
 }
 
-export function listReviewQueue(now = Date.now()) {
-  const beliefOrder = new Map();
+export function listReviewQueue() {
   const beliefs = [];
   for (const b of Object.values(doc.beliefs)) {
     if (isLive(b) && !b.archived) beliefs.push(b);
   }
   beliefs.sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
-  beliefs.forEach((b, idx) => beliefOrder.set(b.id, idx));
 
   const byBelief = new Map();
   for (const r of Object.values(doc.reasons)) {
-    if (!isLive(r) || !beliefOrder.has(r.beliefId)) continue;
+    if (!isLive(r) || !doc.beliefs[r.beliefId]) continue;
+    const b = doc.beliefs[r.beliefId];
+    if (!isLive(b) || b.archived) continue;
     if (!byBelief.has(r.beliefId)) byBelief.set(r.beliefId, []);
     byBelief.get(r.beliefId).push(r);
   }
@@ -678,30 +679,32 @@ export function listReviewQueue(now = Date.now()) {
       for (const r of children.get(parentKey) || []) {
         if (seen.has(r.id)) continue;
         seen.add(r.id);
-        ordered.push({ reason: r, belief: b, due: reasonIsDue(r, now) });
+        ordered.push({ reason: r, belief: b });
         walk(r.id);
       }
     };
     walk('');
     for (const r of list) {
       if (seen.has(r.id)) continue;
-      ordered.push({ reason: r, belief: b, due: reasonIsDue(r, now) });
+      ordered.push({ reason: r, belief: b });
     }
   }
+  return ordered;
+}
 
-  const due = ordered
-    .filter((it) => it.due)
-    .sort((a, b) => {
-      const da = Number(a.reason.reviewDue) || 0;
-      const db = Number(b.reason.reviewDue) || 0;
-      if (da !== db) return da - db;
-      const ba = beliefOrder.get(a.belief.id) || 0;
-      const bb = beliefOrder.get(b.belief.id) || 0;
-      if (ba !== bb) return ba - bb;
-      return ordered.indexOf(a) - ordered.indexOf(b);
-    });
-  const rest = ordered.filter((it) => !it.due);
-  return [...due, ...rest];
+export function getReasonReviewCount(reason) {
+  return Math.max(0, Math.round(Number(reason && reason.reviewCount) || 0));
+}
+
+export function markReasonReviewed(id) {
+  const r = doc.reasons[id];
+  if (!isLive(r)) return null;
+  const now = Date.now();
+  r.reviewCount = getReasonReviewCount(r) + 1;
+  r.reviewedAt = now;
+  r.updatedAt = now;
+  changed('review');
+  return r.reviewCount;
 }
 
 export function listDueReasons(now = Date.now()) {

@@ -4980,3 +4980,12 @@ html[data-theme="paper"] .nt-c-plain { color: rgb(var(--th-ink)); }
   .row-edit::before { content: "✎"; font-size: 12px; line-height: 1; }
   .row-actions { gap: 2px; }
 }
+
+
+/* review cycle: reviewed count chip and single primary action */
+.review-chip.reviewed {
+  color: rgb(var(--th-accent2));
+  border-color: rgba(var(--th-accent), 0.45);
+  background: rgba(var(--th-accent), 0.12);
+}
+.review-btn-single { width: 100%; }
