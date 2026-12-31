@@ -4030,6 +4030,34 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   pointer-events: none;
 }
 
+/* ---------- note tag filters ---------- */
+
+.notes-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 14px;
+}
+.notes-tags.hidden { display: none !important; }
+.nt-tag {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(var(--th-border), 0.14);
+  background: rgba(var(--th-ink), 0.05);
+  color: rgba(var(--th-ink), 0.68);
+  font: 500 11.5px/1 var(--font);
+  padding: 6px 10px;
+  border-radius: 999px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nt-tag.active {
+  color: rgb(var(--th-accent2));
+  border-color: rgba(var(--th-accent), 0.55);
+  background: rgba(var(--th-accent), 0.14);
+}
+
 .cal-day { position: relative; }
 .cal-day.goal::after {
   content: '★';

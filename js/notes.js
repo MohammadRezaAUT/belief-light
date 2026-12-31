@@ -126,6 +126,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
   const listEl = document.getElementById('notes-list');
   const searchEl = document.getElementById('notes-search');
   const catsEl = document.getElementById('notes-cats');
+  const tagFilterEl = document.getElementById('notes-tags');
   const addBtn = document.getElementById('note-add');
   const editorEl = document.getElementById('note-editor');
   const viewerEl = document.getElementById('photo-viewer');
@@ -134,6 +135,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
 
   let editorId = null;
   let activeCat = 'همه';
+  let activeTag = '';
   let query = '';
   let rec = null;
   let recStream = null;
@@ -358,6 +360,40 @@ export function createNotes({ onConfirm, onToast } = {}) {
     }
   }
 
+  function renderTagFilters(tags) {
+    if (!tagFilterEl) return;
+    tagFilterEl.textContent = '';
+    if (!tags.length) {
+      tagFilterEl.classList.add('hidden');
+      return;
+    }
+    tagFilterEl.classList.remove('hidden');
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'nt-tag' + (!activeTag ? ' active' : '');
+    allBtn.textContent = 'همه';
+    allBtn.setAttribute('aria-pressed', !activeTag ? 'true' : 'false');
+    allBtn.addEventListener('click', () => {
+      if (activeTag) {
+        activeTag = '';
+        renderList();
+      }
+    });
+    tagFilterEl.append(allBtn);
+    for (const tag of tags) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nt-tag' + (activeTag === tag ? ' active' : '');
+      b.textContent = '#' + tag;
+      b.setAttribute('aria-pressed', activeTag === tag ? 'true' : 'false');
+      b.addEventListener('click', () => {
+        activeTag = activeTag === tag ? '' : tag;
+        renderList();
+      });
+      tagFilterEl.append(b);
+    }
+  }
+
   function renderList() {
     while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
     const all = listNotes();
@@ -368,10 +404,26 @@ export function createNotes({ onConfirm, onToast } = {}) {
     }
     renderCats(all.length, counts);
 
+    const tagSet = new Set();
+    for (const n of all) {
+      const list = Array.isArray(n.tags) ? n.tags : [];
+      for (const t of list) {
+        const s = String(t || '').trim();
+        if (s) tagSet.add(s);
+      }
+    }
+    const allTags = [...tagSet].sort((a, b) => a.localeCompare(b, 'fa'));
+    if (activeTag && !allTags.includes(activeTag)) activeTag = '';
+    renderTagFilters(allTags);
+
     const q = query.trim().toLowerCase();
     const filtered = all.filter((n) => {
       const cat = n.category || 'بدون دسته';
       if (activeCat !== 'همه' && cat !== activeCat) return false;
+      if (activeTag) {
+        const list = Array.isArray(n.tags) ? n.tags : [];
+        if (!list.some((t) => String(t || '').trim() === activeTag)) return false;
+      }
       if (!q) return true;
       const hay = ((n.title || '') + ' ' + (n.body || '') + ' ' + (n.tags || []).join(' ')).toLowerCase();
       return hay.includes(q);
@@ -385,7 +437,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
       t.textContent = all.length ? 'چیزی پیدا نشد' : 'هنوز یادداشتی نداری';
       const s = document.createElement('p');
       s.textContent = all.length
-        ? 'دسته یا جست‌وجو را عوض کن.'
+        ? 'دسته، برچسب یا جست‌وجو را عوض کن.'
         : '«+ یادداشت تازه» را بزن؛ هر چه از الهام و یادداشت در ذهن داری بنویس؛ عکس و ویس هم می‌توانی اضافه کنی.';
       empty.append(t, s);
       listEl.append(empty);
