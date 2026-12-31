@@ -91,6 +91,7 @@ const minimapCanvas = $('minimap-canvas');
 const minimapToggleBtn = $('minimap-toggle');
 const prefMinimapEl = $('pref-minimap');
 const prefDailyGoalEl = $('pref-daily-goal');
+const prefWeeklyGoalEl = $('pref-weekly-goal');
 const lockPinInput = $('lock-pin-input');
 const lockSaveBtn = $('lock-save-btn');
 const lockOffBtn = $('lock-off-btn');
@@ -125,6 +126,7 @@ let smooth = true;
 let curveScale = 1;
 let minimapEnabled = true;
 let dailyGoal = 3;
+let weeklyGoal = 5;
 let lockEnabled = false;
 let lockHash = '';
 let themeId = 'amber';
@@ -146,6 +148,7 @@ try {
     if (CURVE_SCALES.includes(Number(p.curve))) curveScale = Number(p.curve);
     minimapEnabled = p.minimap !== false;
     if (Number.isFinite(Number(p.dailyGoal))) dailyGoal = Math.max(1, Math.min(20, Math.round(Number(p.dailyGoal))));
+    if (Number.isFinite(Number(p.weeklyGoal))) weeklyGoal = Math.max(1, Math.min(7, Math.round(Number(p.weeklyGoal))));
     lockEnabled = !!p.lockEnabled;
     if (typeof p.lockHash === 'string') lockHash = p.lockHash;
     if (!lockEnabled || !lockHash) { lockEnabled = false; lockHash = ''; }
@@ -166,7 +169,7 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal,
+      showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal, weeklyGoal,
       lockEnabled, lockHash,
       theme: themeId, custom: customColors,
       autoTheme, autoDayTheme, autoNightTheme, autoSchedule,
@@ -219,6 +222,7 @@ const today = createToday({
   isVoicePlaying(id) { return voice.isPlaying(id); },
   voiceDuration(id) { return voice.durationOf(id); },
   getDailyGoal() { return dailyGoal; },
+  getWeeklyGoal() { return weeklyGoal; },
 });
 
 const progress = createProgress();
@@ -270,6 +274,7 @@ const timeline = createTimeline({
 const calendar = createCalendar({
   onBack() { setMode('progress'); },
   getDailyGoal() { return dailyGoal; },
+  getWeeklyGoal() { return weeklyGoal; },
 });
 
 const achievements = createAchievements({
@@ -2323,6 +2328,7 @@ function openSettings() {
   if (prefSmoothEl) prefSmoothEl.checked = smooth;
   if (prefMinimapEl) prefMinimapEl.checked = minimapEnabled;
   if (prefDailyGoalEl) prefDailyGoalEl.value = String(dailyGoal);
+  if (prefWeeklyGoalEl) prefWeeklyGoalEl.value = String(weeklyGoal);
   refreshCurveBtns();
   buildAutoThemeSelects();
   refreshAutoThemeUi();
@@ -2433,6 +2439,22 @@ if (prefDailyGoalEl) {
     }
     dailyGoal = Math.max(1, Math.min(20, n));
     prefDailyGoalEl.value = String(dailyGoal);
+    savePrefs();
+    today.refresh();
+    calendar.refresh();
+  });
+}
+
+if (prefWeeklyGoalEl) {
+  prefWeeklyGoalEl.value = String(weeklyGoal);
+  prefWeeklyGoalEl.addEventListener('change', () => {
+    const n = Math.round(Number(prefWeeklyGoalEl.value));
+    if (!Number.isFinite(n)) {
+      prefWeeklyGoalEl.value = String(weeklyGoal);
+      return;
+    }
+    weeklyGoal = Math.max(1, Math.min(7, n));
+    prefWeeklyGoalEl.value = String(weeklyGoal);
     savePrefs();
     today.refresh();
     calendar.refresh();

@@ -77,7 +77,7 @@ function computeStreaks(dayNums) {
   return { current, best, total: sorted.length };
 }
 
-export function createCalendar({ onBack, getDailyGoal } = {}) {
+export function createCalendar({ onBack, getDailyGoal, getWeeklyGoal } = {}) {
   const root = document.getElementById('calendar');
   const monthsEl = document.getElementById('calendar-months');
   const statDays = document.getElementById('cal-stat-days');
@@ -92,7 +92,12 @@ export function createCalendar({ onBack, getDailyGoal } = {}) {
     return Math.max(1, Math.min(20, Math.round(Number.isFinite(raw) ? raw : 3)));
   }
 
-  function buildMonth(jy, jm, byDay, todayKey, todayNum, goal) {
+  function currentWeeklyGoal() {
+    const raw = getWeeklyGoal ? Number(getWeeklyGoal()) : 5;
+    return Math.max(1, Math.min(7, Math.round(Number.isFinite(raw) ? raw : 5)));
+  }
+
+  function buildMonth(jy, jm, byDay, todayKey, todayNum, goal, weekCounts, weeklyGoal) {
     const card = document.createElement('div');
     card.className = 'cal-month';
 
@@ -126,11 +131,22 @@ export function createCalendar({ onBack, getDailyGoal } = {}) {
         grid.append(blank);
       }
     }
+    const flaggedWeeks = new Set();
     for (const d of days) {
       const cell = document.createElement('span');
       cell.className = 'cal-day';
       cell.textContent = faNum(d.jd);
       const label = faNum(d.jd) + ' ' + (J_MONTHS[jm - 1] || '') + ' ' + faNum(jy);
+      const weekStart = d.dayNum - d.col;
+      const weekReached = (weekCounts.get(weekStart) || 0) >= weeklyGoal;
+      const weekSuffix = weekReached ? ' — هفتهٔ هدف' : '';
+      if (weekReached) {
+        cell.classList.add('week-goal');
+        if (!flaggedWeeks.has(weekStart)) {
+          flaggedWeeks.add(weekStart);
+          cell.classList.add('week-flag');
+        }
+      }
       if (byDay.has(d.dayKey)) {
         const count = byDay.get(d.dayKey) || 0;
         const level = levelFor(count);
@@ -142,12 +158,14 @@ export function createCalendar({ onBack, getDailyGoal } = {}) {
         cell.style.setProperty('--cal-alpha', String(LEVEL_ALPHA[level - 1]));
         let tip = count > 0 ? label + ' — ' + faNum(count) + ' کار' : label + ' — تمرین شده';
         if (reachedGoal) tip += ' — به هدف رسید';
+        tip += weekSuffix;
         cell.title = tip;
         cell.setAttribute('aria-label', tip);
       } else {
         if (d.dayNum > todayNum) cell.classList.add('future');
-        cell.title = label;
-        cell.setAttribute('aria-label', label);
+        const tip = label + weekSuffix;
+        cell.title = tip;
+        cell.setAttribute('aria-label', tip);
       }
       if (d.dayKey === todayKey) cell.classList.add('today');
       grid.append(cell);
@@ -176,8 +194,15 @@ export function createCalendar({ onBack, getDailyGoal } = {}) {
 
     monthsEl.textContent = '';
     const goal = currentGoal();
+    const weeklyGoal = currentWeeklyGoal();
+    const weekCounts = new Map();
+    for (const num of dayNums) {
+      const col = (new Date(num * 86400000).getUTCDay() + 1) % 7;
+      const weekStart = num - col;
+      weekCounts.set(weekStart, (weekCounts.get(weekStart) || 0) + 1);
+    }
     for (let i = 0; i < MONTHS_TO_SHOW; i++) {
-      monthsEl.append(buildMonth(cursorY, cursorM, byDay, todayKey, todayNum, goal));
+      monthsEl.append(buildMonth(cursorY, cursorM, byDay, todayKey, todayNum, goal, weekCounts, weeklyGoal));
       const prev = previousMonth(cursorY, cursorM);
       cursorY = prev.jy;
       cursorM = prev.jm;

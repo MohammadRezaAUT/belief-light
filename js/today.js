@@ -43,7 +43,7 @@ function rgbaCss(c, a) {
 }
 
 export function createToday({
-  onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, getDailyGoal,
+  onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, getDailyGoal, getWeeklyGoal,
 } = {}) {
   const root = document.getElementById('today');
   const bodyEl = document.getElementById('today-body');
@@ -56,6 +56,8 @@ export function createToday({
   let cheerTimer = 0;
   let goalCheer = false;
   let goalTimer = 0;
+  let weekCheer = false;
+  let weekTimer = 0;
   let inspireDraft = '';
   let draftDay = '';
   let activeTag = '';
@@ -63,6 +65,25 @@ export function createToday({
   function currentGoal() {
     const raw = getDailyGoal ? Number(getDailyGoal()) : 3;
     return Math.max(1, Math.min(20, Math.round(Number.isFinite(raw) ? raw : 3)));
+  }
+
+  function currentWeeklyGoal() {
+    const raw = getWeeklyGoal ? Number(getWeeklyGoal()) : 5;
+    return Math.max(1, Math.min(7, Math.round(Number.isFinite(raw) ? raw : 5)));
+  }
+
+  function weeklyPracticeCount() {
+    const days = new Set(listPracticeDays());
+    const cur = new Date();
+    cur.setHours(12, 0, 0, 0);
+    const col = (cur.getDay() + 1) % 7;
+    cur.setDate(cur.getDate() - col);
+    let n = 0;
+    for (let i = 0; i < 7; i++) {
+      if (days.has(dayKeyOf(cur))) n += 1;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return n;
   }
 
   function visibleBeliefs() {
@@ -129,13 +150,17 @@ export function createToday({
   function tickTask(belief, task) {
     const todayKey = dayKeyOf(new Date());
     const goal = currentGoal();
+    const weekGoal = currentWeeklyGoal();
     const beforeCount = getPracticeCount(todayKey);
+    const beforeWeek = weeklyPracticeCount();
     const beforeInfo = lightsMap.get(belief.id);
     const before = beforeInfo ? beforeInfo.rank : 0;
     toggleTask(task.id);
     markPracticeDay(todayKey);
     const afterCount = getPracticeCount(todayKey);
+    const afterWeek = weeklyPracticeCount();
     if (beforeCount < goal && afterCount >= goal) startGoalCheer();
+    if (beforeWeek < weekGoal && afterWeek >= weekGoal) startWeekCheer();
     const afterInfo = lightsMap.get(belief.id);
     const after = afterInfo ? afterInfo.rank : 0;
     cheer = { before, after };
@@ -183,7 +208,22 @@ export function createToday({
       const card = bodyEl.querySelector('.today-goal');
       if (!card) return;
       card.classList.remove('burst');
-      const msg = card.querySelector('.td-goal-burst');
+      const msg = card.querySelector('.td-day-burst');
+      if (msg) msg.remove();
+    }, 3200);
+  }
+
+  function startWeekCheer() {
+    weekCheer = true;
+    if (weekTimer) clearTimeout(weekTimer);
+    weekTimer = setTimeout(() => {
+      weekTimer = 0;
+      weekCheer = false;
+      if (!active || !bodyEl) return;
+      const card = bodyEl.querySelector('.today-goal');
+      if (!card) return;
+      card.classList.remove('week-burst');
+      const msg = card.querySelector('.td-week-burst');
       if (msg) msg.remove();
     }, 3200);
   }
@@ -192,8 +232,12 @@ export function createToday({
     const goal = currentGoal();
     const count = getPracticeCount(dayKeyOf(new Date()));
     const reached = count >= goal;
+    const weekGoal = currentWeeklyGoal();
+    const weekCount = weeklyPracticeCount();
+    const weekReached = weekCount >= weekGoal;
     const card = document.createElement('div');
-    card.className = 'today-goal' + (reached ? ' reached' : '') + (goalCheer ? ' burst' : '');
+    card.className = 'today-goal' + (reached ? ' reached' : '') + (goalCheer ? ' burst' : '') +
+      (weekCheer ? ' week-burst' : '');
     const head = document.createElement('div');
     head.className = 'td-goal-head';
     const label = document.createElement('span');
@@ -209,13 +253,40 @@ export function createToday({
     fill.className = 'td-goal-fill';
     fill.style.width = Math.min(100, Math.max(0, Math.round((count / goal) * 100))) + '%';
     track.append(fill);
+
+    const weekWrap = document.createElement('div');
+    weekWrap.className = 'td-goal-week' + (weekReached ? ' reached' : '');
+    const weekHead = document.createElement('div');
+    weekHead.className = 'td-goal-head';
+    const weekLabel = document.createElement('span');
+    weekLabel.className = 'td-goal-label';
+    weekLabel.textContent = 'هدف هفتگی';
+    const weekText = document.createElement('span');
+    weekText.className = 'td-goal-text';
+    weekText.textContent = 'این هفته ' + faNum(weekCount) + ' از ' + faNum(weekGoal) + ' روز';
+    weekHead.append(weekLabel, weekText);
+    const weekTrack = document.createElement('div');
+    weekTrack.className = 'td-goal-track';
+    const weekFill = document.createElement('span');
+    weekFill.className = 'td-goal-fill';
+    weekFill.style.width = Math.min(100, Math.max(0, Math.round((weekCount / weekGoal) * 100))) + '%';
+    weekTrack.append(weekFill);
+    weekWrap.append(weekHead, weekTrack);
+    if (weekCheer) {
+      const weekMsg = document.createElement('div');
+      weekMsg.className = 'td-goal-burst td-week-burst';
+      weekMsg.textContent = 'به هدف هفتگی رسیدی!';
+      weekWrap.append(weekMsg);
+    }
+
     card.append(head, track);
     if (goalCheer) {
       const msg = document.createElement('div');
-      msg.className = 'td-goal-burst';
+      msg.className = 'td-goal-burst td-day-burst';
       msg.textContent = 'به هدف امروز رسیدی!';
       card.append(msg);
     }
+    card.append(weekWrap);
     bodyEl.append(card);
   }
 
@@ -462,6 +533,11 @@ export function createToday({
       if (goalTimer) {
         clearTimeout(goalTimer);
         goalTimer = 0;
+      }
+      weekCheer = false;
+      if (weekTimer) {
+        clearTimeout(weekTimer);
+        weekTimer = 0;
       }
     },
     refresh() {
