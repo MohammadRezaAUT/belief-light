@@ -654,11 +654,20 @@
           <span>رمز چهاررقمی</span>
           <input id="lock-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr" placeholder="مثلاً ۱۲۳۴" aria-label="رمز چهاررقمی">
         </label>
+        <label class="field">
+          <span>قفل خودکار</span>
+          <select id="pref-auto-lock" aria-label="قفل خودکار پس از بی‌کاری">
+            <option value="0">خاموش</option>
+            <option value="1">بعد از ۱ دقیقه بی‌کاری</option>
+            <option value="5">بعد از ۵ دقیقه بی‌کاری</option>
+            <option value="15">بعد از ۱۵ دقیقه بی‌کاری</option>
+          </select>
+        </label>
         <div class="row">
           <button id="lock-save-btn" class="btn primary" type="button">روشن کردن قفل</button>
           <button id="lock-off-btn" class="btn ghost-danger hidden" type="button">خاموش کردن قفل</button>
         </div>
-        <p class="hint">با روشن بودن قفل، هر بار که برنامه باز می‌شود پردهٔ قفل می‌آید و تا زدن رمز درست محتوایی دیده نمی‌شود؛ در همان نشست تا بسته شدن برنامه دیگر رمز پرسیده نمی‌شود.</p>
+        <p class="hint">با روشن بودن قفل، هر بار که برنامه باز می‌شود پردهٔ قفل می‌آید و تا زدن رمز درست محتوایی دیده نمی‌شود؛ در همان نشست تا بسته شدن برنامه دیگر رمز پرسیده نمی‌شود. اگر قفل خودکار را روشن کنی، بعد از مدت بی‌کاری یا برگشتن از پس‌زمینه هم همان پرده می‌آید.</p>
       </section>
 
       <section>

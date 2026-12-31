@@ -96,6 +96,7 @@ const lockPinInput = $('lock-pin-input');
 const lockSaveBtn = $('lock-save-btn');
 const lockOffBtn = $('lock-off-btn');
 const lockStatusEl = $('lock-status');
+const prefAutoLockEl = $('pref-auto-lock');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -120,6 +121,7 @@ const todayReviewBadge = $('today-review-badge');
 
 const PREFS_KEY = 'belief-light:prefs';
 const CURVE_SCALES = [0.5, 1, 1.8, 2.6];
+const AUTO_LOCK_VALUES = [0, 1, 5, 15];
 const DEFAULT_GEO = { lat: 35.6892, lon: 51.389 };
 let showFull = false;
 let smooth = true;
@@ -129,6 +131,8 @@ let dailyGoal = 3;
 let weeklyGoal = 5;
 let lockEnabled = false;
 let lockHash = '';
+let autoLockMinutes = 0;
+let lastActivityAt = Date.now();
 let themeId = 'amber';
 let customColors = null;
 let autoTheme = false;
@@ -152,6 +156,7 @@ try {
     lockEnabled = !!p.lockEnabled;
     if (typeof p.lockHash === 'string') lockHash = p.lockHash;
     if (!lockEnabled || !lockHash) { lockEnabled = false; lockHash = ''; }
+    if (AUTO_LOCK_VALUES.includes(Number(p.autoLockMinutes))) autoLockMinutes = Number(p.autoLockMinutes);
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
     autoTheme = !!p.autoTheme;
@@ -170,7 +175,7 @@ function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal, weeklyGoal,
-      lockEnabled, lockHash,
+      lockEnabled, lockHash, autoLockMinutes,
       theme: themeId, custom: customColors,
       autoTheme, autoDayTheme, autoNightTheme, autoSchedule,
       autoDayStart, autoNightStart, autoGeo,
@@ -283,6 +288,7 @@ const achievements = createAchievements({
 
 const lock = createLock({
   verify(pin) { return !!(lockEnabled && lockHash && hashPin(pin) === lockHash); },
+  onUnlock() { lastActivityAt = Date.now(); },
 });
 
 const voice = createBeliefVoice({
@@ -2281,6 +2287,19 @@ if (lockOffBtn) {
   });
 }
 
+if (prefAutoLockEl) {
+  prefAutoLockEl.value = String(autoLockMinutes);
+  prefAutoLockEl.addEventListener('change', () => {
+    const v = Number(prefAutoLockEl.value);
+    autoLockMinutes = AUTO_LOCK_VALUES.includes(v) ? v : 0;
+    prefAutoLockEl.value = String(autoLockMinutes);
+    lastActivityAt = Date.now();
+    savePrefs();
+    if (autoLockMinutes > 0) toast('قفل خودکار روی ' + store.faNum(autoLockMinutes) + ' دقیقه بی‌کاری تنظیم شد');
+    else toast('قفل خودکار خاموش شد');
+  });
+}
+
 // ---------- settings & sync ----------
 
 function normalizeDigits(value) {
@@ -2309,6 +2328,7 @@ function refreshLockSettingsUi() {
   if (lockSaveBtn) lockSaveBtn.textContent = on ? 'عوض کردن رمز' : 'روشن کردن قفل';
   if (lockOffBtn) lockOffBtn.classList.toggle('hidden', !on);
   if (lockPinInput) lockPinInput.placeholder = on ? 'رمز تازه' : 'مثلاً ۱۲۳۴';
+  if (prefAutoLockEl) prefAutoLockEl.value = String(autoLockMinutes);
 }
 
 function refreshSyncUi() {
@@ -2864,18 +2884,43 @@ function checkAutoTheme() {
   if (!settingsEl.classList.contains('hidden')) updateAutoThemeStatus();
 }
 
+function markActivity() {
+  if (lock.isOpen()) return;
+  lastActivityAt = Date.now();
+}
+
+function engageAutoLock() {
+  if (!lockEnabled || !lockHash || lock.isOpen()) return;
+  lock.clearSession();
+  document.documentElement.classList.add('lock-pending');
+  lock.show();
+}
+
+function checkAutoLock() {
+  if (!lockEnabled || !lockHash || !autoLockMinutes) return;
+  if (lock.isOpen()) return;
+  if (Date.now() - lastActivityAt >= autoLockMinutes * 60 * 1000) engageAutoLock();
+}
+
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'input']) {
+  window.addEventListener(ev, markActivity, { passive: true, capture: true });
+}
+
 window.addEventListener('resize', () => { positionFloating(); });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', () => { positionFloating(); });
 }
 window.addEventListener('pagehide', () => { store.flushSave(); });
+window.addEventListener('focus', checkAutoLock);
 window.addEventListener('focus', checkDailyReset);
 window.addEventListener('focus', checkAutoTheme);
+setInterval(checkAutoLock, 10 * 1000);
 setInterval(checkDailyReset, 60 * 1000);
 setInterval(checkAutoTheme, 60 * 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') store.flushSave();
   else {
+    checkAutoLock();
     checkDailyReset();
     checkAutoTheme();
   }
