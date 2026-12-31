@@ -2709,6 +2709,54 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
 .pr-week-lab { font-size: 10px; color: rgba(var(--th-ink), 0.45); }
 .pr-weekly-hint { margin-top: 6px; font-size: 10.5px; color: rgba(var(--th-ink), 0.45); }
 
+.progress-goal-card {
+  grid-column: 1 / -1;
+  padding: 14px 16px 12px;
+  border-radius: 20px;
+  border: 1px solid rgba(var(--th-border), 0.1);
+  background: rgba(var(--th-panel), 0.76);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+}
+.pr-goal-bars { display: flex; direction: ltr; align-items: flex-end; }
+.pr-goal-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  direction: rtl;
+}
+.pr-goal-val { font-size: 10px; line-height: 1.4; color: rgba(var(--th-ink), 0.55); white-space: nowrap; }
+.pr-goal-val.met { color: rgb(var(--th-accent2)); font-weight: 700; }
+.pr-goal-track { position: relative; width: 100%; height: 64px; }
+.pr-goal-bar {
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 0;
+  z-index: 1;
+  border-radius: 4px 4px 0 0;
+  background: rgba(var(--th-ink), 0.24);
+}
+.pr-goal-bar.empty { opacity: 0.45; }
+.pr-goal-bar.met {
+  background: linear-gradient(180deg, rgb(var(--th-accent2)), rgb(var(--th-accent)));
+  box-shadow: 0 0 12px rgba(var(--th-glow), 0.55);
+}
+.pr-goal-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 2;
+  background: rgba(var(--th-accent), 0.75);
+  box-shadow: 0 0 8px rgba(var(--th-glow), 0.4);
+  pointer-events: none;
+}
+.pr-goal-lab { font-size: 10px; color: rgba(var(--th-ink), 0.45); }
+.pr-goal-hint { margin-top: 8px; font-size: 10.5px; color: rgba(var(--th-ink), 0.45); }
+
 .progress-stats { display: flex; flex-direction: column; gap: 8px; }
 .pr-stat {
   display: flex;

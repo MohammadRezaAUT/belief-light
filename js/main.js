@@ -231,7 +231,9 @@ const today = createToday({
   getWeeklyGoal() { return weeklyGoal; },
 });
 
-const progress = createProgress();
+const progress = createProgress({
+  getWeeklyGoal() { return weeklyGoal; },
+});
 
 const weekly = createWeekly({
   onToast(message) { toast(message); },
@@ -1838,6 +1840,7 @@ store.subscribe((kind, info) => {
 
   if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') {
     if (kind === 'note' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') achievements.refresh();
+    if (kind === 'practice') progress.refresh();
     return;
   }
 
@@ -2479,6 +2482,7 @@ if (prefWeeklyGoalEl) {
     savePrefs();
     today.refresh();
     calendar.refresh();
+    progress.refresh();
   });
 }
 

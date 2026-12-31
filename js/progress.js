@@ -2,7 +2,7 @@
 // weekly growth columns, totals and a small light celebration at 10 of 10.
 
 import {
-  getDoc, listBeliefs, listRankHistory, rankColor, faNum,
+  getDoc, listBeliefs, listRankHistory, listPracticeDays, rankColor, faNum,
 } from './store.js';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -28,12 +28,14 @@ function formatDelta(v) {
   return sign + faNum(s).replace('.', '٫');
 }
 
-export function createProgress() {
+export function createProgress({ getWeeklyGoal } = {}) {
   const root = document.getElementById('progress');
   const chartCanvas = document.getElementById('progress-chart');
   const chartCard = document.getElementById('progress-chart-card');
   const emptyEl = document.getElementById('progress-empty');
   const weeklyEl = document.getElementById('progress-weekly');
+  const goalBarsEl = document.getElementById('progress-goal-bars');
+  const goalHintEl = document.getElementById('progress-goal-hint');
   const statBeliefs = document.getElementById('pr-stat-beliefs');
   const statReasons = document.getElementById('pr-stat-reasons');
   const statTasks = document.getElementById('pr-stat-tasks');
@@ -44,6 +46,11 @@ export function createProgress() {
   let prevTen = null;
   let pendingCelebrate = false;
   let celebration = null;
+
+  function currentWeeklyGoal() {
+    const raw = getWeeklyGoal ? Number(getWeeklyGoal()) : 5;
+    return Math.max(1, Math.min(7, Math.round(Number.isFinite(raw) ? raw : 5)));
+  }
 
   function applyLights(map) {
     lightsMap = map || new Map();
@@ -126,6 +133,62 @@ export function createProgress() {
       lab.textContent = faNum(i);
       col.append(val, track, lab);
       weeklyEl.append(col);
+    }
+  }
+
+  function weeklyGoalBuckets() {
+    const days = new Set(listPracticeDays());
+    const now = new Date();
+    const todayNum = Math.round(Date.UTC(now.getFullYear(), now.getMonth() + 1, now.getDate()) / 86400000);
+    const col = (now.getDay() + 1) % 7;
+    const currentWeekStart = todayNum - col;
+    const counts = new Array(8).fill(0);
+    for (const key of days) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+      if (!m) continue;
+      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+      const num = Math.round(Date.UTC(y, mo - 1, d) / 86400000);
+      const wcol = (new Date(num * 86400000).getUTCDay() + 1) % 7;
+      const weekStart = num - wcol;
+      const weeksAgo = Math.round((currentWeekStart - weekStart) / 7);
+      if (weeksAgo >= 0 && weeksAgo < counts.length) counts[weeksAgo] += 1;
+    }
+    return counts;
+  }
+
+  function renderGoalWeeks() {
+    if (!goalBarsEl) return;
+    const goal = currentWeeklyGoal();
+    const counts = weeklyGoalBuckets();
+    goalBarsEl.textContent = '';
+    for (let weeksAgo = counts.length - 1; weeksAgo >= 0; weeksAgo--) {
+      const count = Math.max(0, counts[weeksAgo] || 0);
+      const met = count >= goal;
+      const col = document.createElement('div');
+      col.className = 'pr-goal-col';
+      col.title = (weeksAgo === 0 ? 'این هفته' : faNum(weeksAgo) + ' هفتهٔ پیش') +
+        ': ' + faNum(count) + ' روز تمرین';
+      const val = document.createElement('span');
+      val.className = 'pr-goal-val' + (met ? ' met' : '');
+      val.textContent = faNum(count);
+      const track = document.createElement('div');
+      track.className = 'pr-goal-track';
+      const bar = document.createElement('span');
+      bar.className = 'pr-goal-bar' + (met ? ' met' : '') + (count === 0 ? ' empty' : '');
+      if (count > 0) bar.style.height = Math.min(100, Math.round((Math.min(7, count) / 7) * 100)) + '%';
+      else bar.style.height = '2px';
+      const line = document.createElement('span');
+      line.className = 'pr-goal-line';
+      line.style.bottom = ((goal / 7) * 100) + '%';
+      track.append(bar, line);
+      const lab = document.createElement('span');
+      lab.className = 'pr-goal-lab';
+      lab.textContent = faNum(weeksAgo);
+      col.append(val, track, lab);
+      goalBarsEl.append(col);
+    }
+    if (goalHintEl) {
+      goalHintEl.textContent = 'خط هدف: ' + faNum(goal) + ' روز در هفته · ۰ یعنی این هفته';
     }
   }
 
@@ -294,6 +357,7 @@ export function createProgress() {
     if (!active) return;
     updateStats();
     renderWeekly();
+    renderGoalWeeks();
     drawChart();
     if (pendingCelebrate) {
       pendingCelebrate = false;
