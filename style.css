@@ -2889,7 +2889,15 @@ details.connect-wrap summary { color: rgba(var(--th-ink), 0.75); }
   margin: 0 auto;
   padding: calc(74px + env(safe-area-inset-top)) 16px calc(46px + env(safe-area-inset-bottom));
 }
-.cal-head { margin-bottom: 16px; }
+.cal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.cal-export-btn { flex: 0 0 auto; }
 .cal-kicker { margin-bottom: 4px; font-size: 12px; color: rgb(var(--th-accent)); }
 .cal-title {
   margin: 0;

@@ -16,6 +16,7 @@ import { createReview } from './review.js';
 import { createReframe } from './reframe.js';
 import { createTimeline } from './timeline.js';
 import { createCalendar } from './calendar.js';
+import { buildCalendarCardCanvas } from './calendarimage.js';
 import { createAchievements } from './achievements.js';
 import { createLock } from './lock.js';
 import { createBeliefVoice } from './voicecard.js';
@@ -2596,6 +2597,23 @@ function exportBeliefCard(beliefId) {
   }).catch(() => toast('ساخت کارت ناموفق بود'));
 }
 
+function exportCalendarImage() {
+  let canvas = null;
+  try {
+    canvas = buildCalendarCardCanvas(themeObj, { dailyGoal });
+  } catch (err) {
+    console.error(err);
+    canvas = null;
+  }
+  const blob = canvasToPngBlob(canvas);
+  if (!blob) { toast('ساخت تصویر تقویم ناموفق بود'); return; }
+  const name = 'belief-light-calendar-' + fileStamp() + '.png';
+  shareOrDownloadImage(blob, name, { title: 'نور باورها' }).then((res) => {
+    if (res === 'downloaded') toast('تصویر تقویم تمرین ذخیره شد');
+    else if (res === 'failed') toast('ساخت تصویر تقویم ناموفق بود');
+  }).catch(() => toast('ساخت تصویر تقویم ناموفق بود'));
+}
+
 function exportBookletPdf() {
   let blob = null;
   try {
@@ -2679,6 +2697,7 @@ $('progress-weekly-btn').addEventListener('click', () => setMode('weekly'));
 $('progress-journey-btn').addEventListener('click', () => journey.open());
 $('progress-calendar-btn').addEventListener('click', () => setMode('calendar'));
 $('progress-achievements-btn').addEventListener('click', () => setMode('achievements'));
+$('calendar-export-btn').addEventListener('click', exportCalendarImage);
 $('today-review-btn').addEventListener('click', () => setMode('review'));
 
 $('export-json').addEventListener('click', () => {
