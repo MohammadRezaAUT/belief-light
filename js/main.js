@@ -17,6 +17,7 @@ import { createReframe } from './reframe.js';
 import { createTimeline } from './timeline.js';
 import { createCalendar } from './calendar.js';
 import { createAchievements } from './achievements.js';
+import { createLock } from './lock.js';
 import { createBeliefVoice } from './voicecard.js';
 import { buildBookletPdf } from './booklet.js';
 import { buildBookletMarkdown } from './markdown.js';
@@ -90,6 +91,10 @@ const minimapCanvas = $('minimap-canvas');
 const minimapToggleBtn = $('minimap-toggle');
 const prefMinimapEl = $('pref-minimap');
 const prefDailyGoalEl = $('pref-daily-goal');
+const lockPinInput = $('lock-pin-input');
+const lockSaveBtn = $('lock-save-btn');
+const lockOffBtn = $('lock-off-btn');
+const lockStatusEl = $('lock-status');
 const themeListEl = $('theme-list');
 const tcBg = $('tc-bg');
 const tcPanel = $('tc-panel');
@@ -120,6 +125,8 @@ let smooth = true;
 let curveScale = 1;
 let minimapEnabled = true;
 let dailyGoal = 3;
+let lockEnabled = false;
+let lockHash = '';
 let themeId = 'amber';
 let customColors = null;
 let autoTheme = false;
@@ -139,6 +146,9 @@ try {
     if (CURVE_SCALES.includes(Number(p.curve))) curveScale = Number(p.curve);
     minimapEnabled = p.minimap !== false;
     if (Number.isFinite(Number(p.dailyGoal))) dailyGoal = Math.max(1, Math.min(20, Math.round(Number(p.dailyGoal))));
+    lockEnabled = !!p.lockEnabled;
+    if (typeof p.lockHash === 'string') lockHash = p.lockHash;
+    if (!lockEnabled || !lockHash) { lockEnabled = false; lockHash = ''; }
     if (typeof p.theme === 'string' && THEME_ORDER.includes(p.theme)) themeId = p.theme;
     if (p.custom && typeof p.custom === 'object') customColors = p.custom;
     autoTheme = !!p.autoTheme;
@@ -156,7 +166,9 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
-      showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal, theme: themeId, custom: customColors,
+      showFull, smooth, curve: curveScale, minimap: minimapEnabled, dailyGoal,
+      lockEnabled, lockHash,
+      theme: themeId, custom: customColors,
       autoTheme, autoDayTheme, autoNightTheme, autoSchedule,
       autoDayStart, autoNightStart, autoGeo,
     }));
@@ -262,6 +274,10 @@ const calendar = createCalendar({
 
 const achievements = createAchievements({
   onBack() { setMode('progress'); },
+});
+
+const lock = createLock({
+  verify(pin) { return !!(lockEnabled && lockHash && hashPin(pin) === lockHash); },
 });
 
 const voice = createBeliefVoice({
@@ -2223,7 +2239,72 @@ function onAutoTimeChange(which) {
 if (autoDayStartEl) autoDayStartEl.addEventListener('change', () => onAutoTimeChange('day'));
 if (autoNightStartEl) autoNightStartEl.addEventListener('change', () => onAutoTimeChange('night'));
 
+if (lockPinInput) {
+  lockPinInput.addEventListener('input', () => {
+    const clean = normalizeDigits(lockPinInput.value).replace(/[^\d]/g, '').slice(0, 4);
+    if (lockPinInput.value !== clean) lockPinInput.value = clean;
+  });
+}
+
+if (lockSaveBtn) {
+  lockSaveBtn.addEventListener('click', () => {
+    const pin = normalizeDigits(lockPinInput ? lockPinInput.value : '').replace(/[^\d]/g, '');
+    if (pin.length !== 4) {
+      toast('رمز باید چهار رقم باشد');
+      try { if (lockPinInput) lockPinInput.focus(); } catch (err) { /* ignore */ }
+      return;
+    }
+    const wasOn = !!(lockEnabled && lockHash);
+    lockEnabled = true;
+    lockHash = hashPin(pin);
+    savePrefs();
+    if (lockPinInput) lockPinInput.value = '';
+    refreshLockSettingsUi();
+    toast(wasOn ? 'رمز عوض شد' : 'قفل روشن شد');
+  });
+}
+
+if (lockOffBtn) {
+  lockOffBtn.addEventListener('click', () => {
+    lockEnabled = false;
+    lockHash = '';
+    savePrefs();
+    lock.clearSession();
+    if (lockPinInput) lockPinInput.value = '';
+    refreshLockSettingsUi();
+    toast('قفل خاموش شد');
+  });
+}
+
 // ---------- settings & sync ----------
+
+function normalizeDigits(value) {
+  return String(value || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
+function hashPin(pin) {
+  let h = 2166136261;
+  const text = 'belief-lock:' + String(pin || '');
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function refreshLockSettingsUi() {
+  const on = !!(lockEnabled && lockHash);
+  if (lockStatusEl) {
+    lockStatusEl.textContent = on
+      ? 'قفل روشن است؛ با هر بار باز شدن برنامه رمز پرسیده می‌شود.'
+      : 'قفل خاموش است.';
+  }
+  if (lockSaveBtn) lockSaveBtn.textContent = on ? 'عوض کردن رمز' : 'روشن کردن قفل';
+  if (lockOffBtn) lockOffBtn.classList.toggle('hidden', !on);
+  if (lockPinInput) lockPinInput.placeholder = on ? 'رمز تازه' : 'مثلاً ۱۲۳۴';
+}
 
 function refreshSyncUi() {
   const cfg = sync.getConfig();
@@ -2245,6 +2326,8 @@ function openSettings() {
   refreshCurveBtns();
   buildAutoThemeSelects();
   refreshAutoThemeUi();
+  refreshLockSettingsUi();
+  if (lockPinInput) lockPinInput.value = '';
   refreshThemeTiles();
   fillCustomInputs();
   settingsEl.classList.remove('hidden');
@@ -2628,6 +2711,7 @@ function isTypingTarget(t) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (lock.isOpen()) return;
   const typing = isTypingTarget(e.target);
   const mod = e.metaKey || e.ctrlKey;
   if (mod && !e.altKey && !typing &&
@@ -2798,4 +2882,10 @@ progress.setLights(lights);
 focus.setLights(lights);
 archive.setLights(lights);
 updateIntro();
+if (lockEnabled && lockHash && !lock.isSessionUnlocked()) {
+  lock.show();
+} else {
+  lock.hide();
+  document.documentElement.classList.remove('lock-pending');
+}
 sync.attach();

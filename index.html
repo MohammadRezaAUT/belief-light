@@ -13,6 +13,14 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    try {
+      var lockPrefs = JSON.parse(localStorage.getItem('belief-light:prefs') || '{}');
+      if (lockPrefs.lockEnabled && lockPrefs.lockHash && sessionStorage.getItem('belief-light:unlocked') !== '1') {
+        document.documentElement.classList.add('lock-pending');
+      }
+    } catch (err) {}
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -636,6 +644,20 @@
       </section>
 
       <section>
+        <h3>قفل برنامه</h3>
+        <p id="lock-status" class="hint"></p>
+        <label class="field">
+          <span>رمز چهاررقمی</span>
+          <input id="lock-pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr" placeholder="مثلاً ۱۲۳۴" aria-label="رمز چهاررقمی">
+        </label>
+        <div class="row">
+          <button id="lock-save-btn" class="btn primary" type="button">روشن کردن قفل</button>
+          <button id="lock-off-btn" class="btn ghost-danger hidden" type="button">خاموش کردن قفل</button>
+        </div>
+        <p class="hint">با روشن بودن قفل، هر بار که برنامه باز می‌شود پردهٔ قفل می‌آید و تا زدن رمز درست محتوایی دیده نمی‌شود؛ در همان نشست تا بسته شدن برنامه دیگر رمز پرسیده نمی‌شود.</p>
+      </section>
+
+      <section>
         <h3>همگام‌سازی بین گوشی و لپ‌تاپ</h3>
         <p>برای اینکه هر دو دستگاه یک صفحه را ببینند، در <a href="https://jsonbin.io/login" target="_blank" rel="noopener">jsonbin.io</a> یک حساب رایگان بساز، از بخش API Keys مقدار Master Key را کپی کن و اینجا بگذار. خودِ برنامه مخزن خصوصی را می‌سازد.</p>
 
@@ -766,6 +788,19 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <section id="lock-screen" class="lock-screen hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-inner">
+      <div class="lock-brandline">
+        <span class="lock-bulb" aria-hidden="true"></span>
+        <h1 id="lock-title" class="lock-title">نور باورها</h1>
+      </div>
+      <p id="lock-message" class="lock-message">رمز را بزن</p>
+      <div id="lock-dots" class="lock-dots" role="status" aria-label="چهار رقم رمز" aria-live="polite"></div>
+      <div id="lock-pad" class="lock-pad" role="group" aria-label="صفحه‌کلید عددی"></div>
+      <p id="lock-error" class="lock-error" aria-live="polite"></p>
+    </div>
+  </section>
 
   <noscript>برای دیدن این صفحه جاوااسکریپت لازم است.</noscript>
   <script type="module" src="js/main.js"></script>
