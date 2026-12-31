@@ -1,13 +1,14 @@
-// Belief Light — the intention tables: a letter with a wavy halo over
-// a table of intents (thoughts) on the right and feelings on the left.
+// Belief Light — the intention tables: a letter with a wavy halo, a 0..100
+// percentage from capped feeling ranks, and editable intents, feelings and now-items.
 
 import {
-  listTables, addTable, findTableByLetter, deleteTable, getTable,
-  listIntents, addIntent, deleteIntent, deleteIntentByText,
+  listTables, addTable, findTableByLetter, deleteTable, getTable, setTableLetter,
+  listIntents, addIntent, deleteIntent, setIntentText,
   listNowItems, addNowItem, deleteNowItem, setNowItemText,
   listTableBeliefs, addTableBelief, deleteTableBelief,
-  listBeliefs, getBelief, rankColor, rankLabel, faNum,
+  listBeliefs, getBelief, setText, rankColor, rankLabel, faNum,
 } from './store.js';
+import { createDonut, animateNumber, faDecimal } from './charts.js';
 
 const PALETTE = [
   [255, 206, 130],
@@ -37,7 +38,7 @@ function wavyPath(cx, cy, R, amp, waves, phase) {
   return d + 'Z';
 }
 
-export function createIntentions({ onOpenBelief, onConfirm }) {
+export function createIntentions({ onOpenBelief, onConfirm, onToast }) {
   const root = document.getElementById('intentions');
   const lettersEl = document.getElementById('intent-letters');
   const boardEl = document.getElementById('intent-board');
@@ -57,6 +58,58 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
   let boardRefs = null;
   let pickerFor = null;
   let letterResolve = null;
+  let editingRowId = '';
+  let editingFeelingId = '';
+  let editingTable = false;
+  const lastPct = new Map();
+
+  function toast(msg) { if (onToast) onToast(msg); }
+
+  function tablePercent(tableId) {
+    const rows = listTableBeliefs(tableId);
+    let sum = 0;
+    let count = 0;
+    const details = [];
+    for (const tb of rows) {
+      const belief = getBelief(tb.beliefId);
+      if (!belief) continue;
+      const info = lightsMap.get(belief.id);
+      const rank = Math.max(0, Math.min(10, info ? Number(info.rank) || 0 : 0));
+      const capped = Math.min(rank, 8);
+      const pct = (capped / 8) * 100;
+      sum += pct;
+      count += 1;
+      details.push({ tb, belief, rank, pct, capped: rank > 8.0001 });
+    }
+    return { pct: count ? sum / count : null, count, details };
+  }
+
+  function pctColor(pct) {
+    const col = rankColor(Math.max(0, Math.min(10, (pct / 100) * 10)));
+    return `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
+  }
+
+  function makeMiniGauge(table) {
+    const tp = tablePercent(table.id);
+    const pct = tp.pct;
+    const wrap = document.createElement('div');
+    wrap.className = 'letter-pct';
+    const donut = createDonut({
+      segments: pct == null ? [] : [{ value: pct, color: pctColor(pct) }],
+      size: 54,
+      thickness: 6,
+      centerTitle: pct == null ? '—' : faDecimal(Math.round(pct), 0) + '٪',
+      ariaLabel: 'درصد نیت جدول ' + table.letter + ' ' + (pct == null ? 'بدون احساس' : faDecimal(Math.round(pct), 0) + ' درصد'),
+      animate: false,
+      max: 100,
+    });
+    wrap.append(donut);
+    const small = document.createElement('span');
+    small.className = 'letter-pct-label';
+    small.textContent = pct == null ? 'بدون احساس' : 'درصد نیت';
+    wrap.append(small);
+    return wrap;
+  }
 
   // ---------- the letter medallion ----------
 
@@ -114,100 +167,215 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
       cell.className = 'letter-cell';
       const btn = makeMedallion(t);
       btn.addEventListener('click', () => openBoard(t.id));
-      cell.append(btn);
+      cell.append(btn, makeMiniGauge(t));
       lettersEl.append(cell);
     }
   }
 
   // ---------- the table board ----------
 
+  function focusEditInput() {
+    requestAnimationFrame(() => {
+      const input = boardEl.querySelector('.row-edit-input');
+      if (!input) return;
+      try {
+        input.focus({ preventScroll: true });
+        const len = input.value.length;
+        input.setSelectionRange(len, len);
+      } catch (err) { /* ignore */ }
+    });
+  }
+
+  function rowActions(label, onEdit, onDelete) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'row-edit';
+    edit.textContent = 'ویرایش';
+    edit.setAttribute('aria-label', label + ' را ویرایش کن');
+    edit.addEventListener('click', onEdit);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'row-del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', label + ' را حذف کن');
+    del.addEventListener('click', onDelete);
+    wrap.append(edit, del);
+    return wrap;
+  }
+
+  function inlineEdit(value, placeholder, onSave, onCancel) {
+    const wrap = document.createElement('div');
+    wrap.className = 'row-edit-wrap';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'row-edit-input';
+    input.value = value || '';
+    input.placeholder = placeholder || '';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', placeholder || 'ویرایش');
+    const actions = document.createElement('div');
+    actions.className = 'row-edit-actions';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn primary small';
+    save.textContent = 'ذخیره';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn small';
+    cancel.textContent = 'انصراف';
+    const submit = () => {
+      const ok = onSave(input.value, input);
+      if (ok === false) { try { input.focus(); } catch (err) { /* ignore */ } }
+    };
+    save.addEventListener('click', submit);
+    cancel.addEventListener('click', onCancel);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        submit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    });
+    actions.append(save, cancel);
+    wrap.append(input, actions);
+    return wrap;
+  }
+
   function intentRow(it) {
     const li = document.createElement('li');
-    li.className = 'intent-row';
+    li.className = 'intent-row' + (editingRowId === it.id ? ' editing' : '');
     li.dataset.id = it.id;
 
     const dot = document.createElement('span');
     dot.className = 'intent-dot';
     dot.setAttribute('aria-hidden', 'true');
 
+    if (editingRowId === it.id) {
+      const editor = inlineEdit(it.text || '', 'نیت…', (value) => {
+        if (!setIntentText(it.id, value)) {
+          toast('متن نیت نمی‌تواند خالی باشد');
+          return false;
+        }
+        editingRowId = '';
+        renderBoard();
+        return true;
+      }, () => { editingRowId = ''; renderBoard(); });
+      li.append(dot, editor);
+      return li;
+    }
+
     const text = document.createElement('div');
     text.className = 'intent-text';
-    text.contentEditable = 'true';
-    text.spellcheck = false;
-    text.setAttribute('role', 'textbox');
-    text.setAttribute('aria-multiline', 'true');
-    text.setAttribute('data-placeholder', 'نیت…');
     text.textContent = it.text || '';
-    text.addEventListener('input', () => {
-      deleteIntentByText(it.id, text.innerText.replace(/\n$/, ''));
-    });
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'row-del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', 'حذف این نیت');
-    del.addEventListener('click', () => {
+    const actions = rowActions('این نیت', () => {
+      editingFeelingId = '';
+      editingRowId = it.id;
+      renderBoard();
+      focusEditInput();
+    }, () => {
       deleteIntent(it.id);
       li.remove();
       updateCounts();
     });
 
-    li.append(dot, text, del);
+    li.append(dot, text, actions);
     return li;
   }
 
   function nowRow(item) {
     const li = document.createElement('li');
-    li.className = 'intent-row now-row';
+    li.className = 'intent-row now-row' + (editingRowId === item.id ? ' editing' : '');
     li.dataset.id = item.id;
 
     const dot = document.createElement('span');
     dot.className = 'intent-dot now-dot';
     dot.setAttribute('aria-hidden', 'true');
 
+    if (editingRowId === item.id) {
+      const editor = inlineEdit(item.text || '', 'همین حالا…', (value) => {
+        if (!setNowItemText(item.id, value)) {
+          toast('این مورد نمی‌تواند خالی باشد');
+          return false;
+        }
+        editingRowId = '';
+        renderBoard();
+        return true;
+      }, () => { editingRowId = ''; renderBoard(); });
+      li.append(dot, editor);
+      return li;
+    }
+
     const text = document.createElement('div');
     text.className = 'intent-text';
-    text.contentEditable = 'true';
-    text.spellcheck = false;
-    text.setAttribute('role', 'textbox');
-    text.setAttribute('aria-multiline', 'true');
-    text.setAttribute('data-placeholder', 'همین حالا…');
     text.textContent = item.text || '';
-    text.addEventListener('input', () => {
-      setNowItemText(item.id, text.innerText.replace(/\n$/, ''));
-    });
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'row-del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', 'حذف این مورد');
-    del.addEventListener('click', () => {
+    const actions = rowActions('این مورد', () => {
+      editingFeelingId = '';
+      editingRowId = item.id;
+      renderBoard();
+      focusEditInput();
+    }, () => {
       deleteNowItem(item.id);
       li.remove();
       updateCounts();
     });
 
-    li.append(dot, text, del);
+    li.append(dot, text, actions);
     return li;
   }
 
   function feelingRow(tb) {
     const belief = getBelief(tb.beliefId);
     const li = document.createElement('li');
-    li.className = 'feeling-row';
+    li.className = 'feeling-row' + (editingFeelingId === tb.id ? ' editing' : '');
     if (!belief) return li;
 
     const info = lightsMap.get(belief.id);
     const rank = info ? info.rank : 0;
     const col = rankColor(rank);
+    const cappedPct = (Math.min(rank, 8) / 8) * 100;
 
     const dot = document.createElement('span');
     dot.className = 'feeling-dot';
     dot.style.background = `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
     dot.style.boxShadow = `0 0 10px rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.6)`;
     dot.setAttribute('aria-hidden', 'true');
+
+    if (editingFeelingId === tb.id) {
+      const editor = inlineEdit(belief.text || '', 'نام احساس…', async (value) => {
+        const clean = String(value || '').trim();
+        if (!clean) { toast('نام احساس نمی‌تواند خالی باشد'); return false; }
+        if (clean === belief.text) {
+          editingFeelingId = '';
+          renderBoard();
+          return true;
+        }
+        const ok = onConfirm
+          ? await onConfirm('نام این احساس در همه‌جا (بوم، باورها و دفترچه) تغییر می‌کند. ادامه؟', 'تغییر نام')
+          : true;
+        if (!ok) return true;
+        editingFeelingId = '';
+        if (!setText('belief', belief.id, clean)) {
+          toast('نام احساس نمی‌تواند خالی باشد');
+          editingFeelingId = tb.id;
+          renderBoard();
+          focusEditInput();
+          return true;
+        }
+        if (boardId) renderBoard();
+        return true;
+      }, () => { editingFeelingId = ''; renderBoard(); });
+      li.append(dot, editor);
+      return li;
+    }
 
     const body = document.createElement('button');
     body.type = 'button';
@@ -224,23 +392,33 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     chip.style.color = `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
     chip.style.borderColor = `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.45)`;
 
-    body.append(name, chip);
+    const pctChip = document.createElement('span');
+    pctChip.className = 'feeling-pct';
+    pctChip.textContent = faDecimal(Math.round(cappedPct), 0) + '٪';
+    pctChip.title = rank > 8.0001 ? 'سقف اثر ۸ از ۱۰' : 'سهم سقف‌خورده در درصد نیت';
+    if (rank > 8.0001) {
+      const capMark = document.createElement('span');
+      capMark.className = 'feeling-cap';
+      capMark.textContent = 'سقف اثر ۸';
+      pctChip.append(capMark);
+    }
+
+    body.append(name, chip, pctChip);
     body.addEventListener('click', () => {
       if (onOpenBelief) onOpenBelief(belief.id);
     });
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'row-del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', 'برداشتن این احساس از جدول');
-    del.addEventListener('click', () => {
+    const actions = rowActions('این احساس', () => {
+      editingRowId = '';
+      editingFeelingId = tb.id;
+      renderBoard();
+      focusEditInput();
+    }, () => {
       deleteTableBelief(tb.id);
-      li.remove();
-      updateCounts();
+      renderBoard();
     });
 
-    li.append(dot, body, del);
+    li.append(dot, body, actions);
     return li;
   }
 
@@ -264,6 +442,46 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     if (boardRefs.nowCount) boardRefs.nowCount.textContent = nows.length ? faNum(nows.length) : '';
   }
 
+  function makeBoardGauge(table) {
+    const tp = tablePercent(table.id);
+    const wrap = document.createElement('div');
+    wrap.className = 'board-gauge';
+    const donut = createDonut({
+      segments: tp.pct == null ? [] : [{ value: tp.pct, color: pctColor(tp.pct) }],
+      size: 78,
+      thickness: 9,
+      centerTitle: tp.pct == null ? '—' : faDecimal(Math.round(tp.pct), 0) + '٪',
+      centerSub: 'درصد نیت',
+      ariaLabel: 'درصد نیت جدول ' + table.letter + ' ' + (tp.pct == null ? 'بدون احساس' : faDecimal(Math.round(tp.pct), 0) + ' درصد'),
+      animate: true,
+      max: 100,
+    });
+    if (tp.pct != null) {
+      const titleEl = donut.querySelector('.donut-title');
+      const prev = lastPct.has(table.id) ? lastPct.get(table.id) : 0;
+      if (titleEl) animateNumber(titleEl, prev, tp.pct, { digits: 0, suffix: '٪', duration: 650 });
+      lastPct.set(table.id, tp.pct);
+    } else {
+      lastPct.delete(table.id);
+    }
+    const info = document.createElement('div');
+    info.className = 'board-gauge-info';
+    const title = document.createElement('div');
+    title.className = 'board-gauge-title';
+    title.textContent = 'درصد نیت این جدول';
+    const hint = document.createElement('div');
+    hint.className = 'board-gauge-hint';
+    if (tp.pct == null) {
+      hint.textContent = 'هنوز احساسی به این جدول وصل نیست.';
+    } else {
+      const anyCapped = tp.details.some((d) => d.capped);
+      hint.textContent = 'میانگین احساس‌های وصل‌شده با سقف ۸ از ۱۰' + (anyCapped ? ' (نمره‌های بالای ۸ کامل حساب شده‌اند)' : '');
+    }
+    info.append(title, hint);
+    wrap.append(donut, info);
+    return wrap;
+  }
+
   function renderBoard() {
     const table = getTable(boardId);
     if (!table) { closeBoard(); return; }
@@ -279,6 +497,21 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     back.addEventListener('click', closeBoard);
 
     const med = makeMedallion(table);
+    const gauge = makeBoardGauge(table);
+
+    const headActions = document.createElement('div');
+    headActions.className = 'board-head-actions';
+
+    const editLetter = document.createElement('button');
+    editLetter.type = 'button';
+    editLetter.className = 'btn small';
+    editLetter.textContent = 'ویرایش حرف';
+    editLetter.addEventListener('click', () => {
+      editingTable = true;
+      editingRowId = '';
+      editingFeelingId = '';
+      renderBoard();
+    });
 
     const delTable = document.createElement('button');
     delTable.type = 'button';
@@ -291,8 +524,29 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
       deleteTable(table.id);
       closeBoard();
     });
+    headActions.append(editLetter, delTable);
+    head.append(back, med, gauge, headActions);
 
-    head.append(back, med, delTable);
+    if (editingTable) {
+      const editor = inlineEdit(table.letter || '', 'حرف (حداکثر ۲ نویسه)', (value) => {
+        const clean = String(value || '').trim().slice(0, 2);
+        if (!clean) { toast('حرف جدول نمی‌تواند خالی باشد'); return false; }
+        if (clean !== table.letter && findTableByLetter(clean)) {
+          toast('این حرف قبلاً برای جدول دیگری استفاده شده');
+          return false;
+        }
+        if (clean !== table.letter && !setTableLetter(table.id, clean)) {
+          toast('حرف جدول عوض نشد');
+          return false;
+        }
+        editingTable = false;
+        renderBoard();
+        renderLetters();
+        return true;
+      }, () => { editingTable = false; renderBoard(); });
+      editor.classList.add('board-letter-edit');
+      head.append(editor);
+    }
 
     const grid = document.createElement('div');
     grid.className = 'board-grid';
@@ -402,12 +656,16 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     renderFeelings();
     updateCounts();
     boardEl.classList.remove('hidden');
+    if (editingRowId || editingFeelingId || editingTable) focusEditInput();
   }
 
   function openBoard(tableId) {
     const table = getTable(tableId);
     if (!table) return;
     boardId = tableId;
+    editingRowId = '';
+    editingFeelingId = '';
+    editingTable = false;
     renderBoard();
     lettersEl.classList.add('hidden');
     root.scrollTop = 0;
@@ -416,6 +674,9 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
   function closeBoard() {
     boardId = null;
     boardRefs = null;
+    editingRowId = '';
+    editingFeelingId = '';
+    editingTable = false;
     boardEl.classList.add('hidden');
     while (boardEl.firstChild) boardEl.removeChild(boardEl.firstChild);
     lettersEl.classList.remove('hidden');
@@ -460,8 +721,8 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
       } else {
         row.addEventListener('click', () => {
           addTableBelief(pickerFor, b.id);
+          renderBoard();
           renderPicker();
-          renderFeelings();
         });
       }
       pickerList.append(row);
@@ -533,6 +794,9 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
   function resetBoardView() {
     boardId = null;
     boardRefs = null;
+    editingRowId = '';
+    editingFeelingId = '';
+    editingTable = false;
     boardEl.classList.add('hidden');
     while (boardEl.firstChild) boardEl.removeChild(boardEl.firstChild);
     lettersEl.classList.remove('hidden');
@@ -541,7 +805,18 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
   return {
     setLights(map) {
       lightsMap = map || new Map();
-      if (boardId && !boardEl.classList.contains('hidden')) renderFeelings();
+      if (root.classList.contains('hidden')) return;
+      if (boardId && !boardEl.classList.contains('hidden')) {
+        if (editingRowId || editingFeelingId || editingTable) return;
+        const activeEl = document.activeElement;
+        if (activeEl && boardEl.contains(activeEl) && activeEl.classList &&
+            (activeEl.classList.contains('board-input') || activeEl.classList.contains('row-edit-input'))) {
+          return;
+        }
+        renderBoard();
+      } else {
+        renderLetters();
+      }
     },
     activate() {
       resetBoardView();
@@ -568,6 +843,13 @@ export function createIntentions({ onOpenBelief, onConfirm }) {
     closeTransient() {
       if (letterResolve) { settleLetter(false); return true; }
       if (!picker.classList.contains('hidden')) { closePicker(); return true; }
+      if (editingRowId || editingFeelingId || editingTable) {
+        editingRowId = '';
+        editingFeelingId = '';
+        editingTable = false;
+        if (boardId) renderBoard();
+        return true;
+      }
       return false;
     },
   };

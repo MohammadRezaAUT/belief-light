@@ -39,7 +39,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice', 'rankHistory'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice', 'rankHistory', 'noteCategories', 'moods', 'beliefHistory'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -204,7 +204,7 @@ function emptyDoc() {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
     tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {}, practice: {},
-    rankHistory: {},
+    rankHistory: {}, noteCategories: {}, moods: {}, beliefHistory: {},
   };
 }
 
@@ -591,6 +591,40 @@ export function deleteReason(id) {
   changed('change', { pulseBeliefs: [r.beliefId] });
 }
 
+export function nextReasonPosition(beliefId, parentId) {
+  const parent = parentId ? doc.reasons[parentId] : doc.beliefs[beliefId];
+  if (!parent) return { x: 0, y: 0 };
+
+  const siblings = Object.values(doc.reasons).filter((r) =>
+    !r.deleted && r.beliefId === beliefId && (r.parentId || null) === (parentId || null)
+  );
+  const n = siblings.length;
+
+  if (!parentId) {
+    const angle = -Math.PI / 2 + n * 2.399963229728653;
+    const dist = 170 + Math.floor(n / 5) * 60;
+    return { x: parent.x + Math.cos(angle) * dist, y: parent.y + Math.sin(angle) * dist };
+  }
+
+  const grand = parent.parentId ? doc.reasons[parent.parentId] : doc.beliefs[beliefId];
+  let dx = parent.x - (grand ? grand.x : parent.x);
+  let dy = parent.y - (grand ? grand.y : parent.y);
+  let len = Math.hypot(dx, dy);
+  if (len < 1) { dx = 0; dy = -1; len = 1; }
+  dx /= len; dy /= len;
+
+  const base = Math.atan2(dy, dx);
+  let offset = 0;
+  if (n > 0) {
+    const sign = n % 2 === 1 ? 1 : -1;
+    offset = sign * Math.ceil(n / 2) * 0.36;
+    offset = Math.max(-1.35, Math.min(1.35, offset));
+  }
+  const dist = 125 + Math.max(0, Math.ceil(n / 2) - 3) * 40;
+  const a = base + offset;
+  return { x: parent.x + Math.cos(a) * dist, y: parent.y + Math.sin(a) * dist };
+}
+
 export function addReason(beliefId, parentId, text, x, y) {
   const now = Date.now();
   const r = {
@@ -609,6 +643,65 @@ export function reasonIsDue(reason, now = Date.now()) {
   if (!reason || reason.deleted) return false;
   if (!reason.reviewDue) return true;
   return Number(reason.reviewDue) <= now;
+}
+
+export function listReviewQueue(now = Date.now()) {
+  const beliefOrder = new Map();
+  const beliefs = [];
+  for (const b of Object.values(doc.beliefs)) {
+    if (isLive(b) && !b.archived) beliefs.push(b);
+  }
+  beliefs.sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
+  beliefs.forEach((b, idx) => beliefOrder.set(b.id, idx));
+
+  const byBelief = new Map();
+  for (const r of Object.values(doc.reasons)) {
+    if (!isLive(r) || !beliefOrder.has(r.beliefId)) continue;
+    if (!byBelief.has(r.beliefId)) byBelief.set(r.beliefId, []);
+    byBelief.get(r.beliefId).push(r);
+  }
+
+  const ordered = [];
+  for (const b of beliefs) {
+    const list = byBelief.get(b.id) || [];
+    const children = new Map();
+    for (const r of list) {
+      const key = r.parentId || '';
+      if (!children.has(key)) children.set(key, []);
+      children.get(key).push(r);
+    }
+    for (const arr of children.values()) {
+      arr.sort((a, b2) => ((a.createdAt || 0) - (b2.createdAt || 0)) || String(a.id).localeCompare(String(b2.id)));
+    }
+    const seen = new Set();
+    const walk = (parentKey) => {
+      for (const r of children.get(parentKey) || []) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        ordered.push({ reason: r, belief: b, due: reasonIsDue(r, now) });
+        walk(r.id);
+      }
+    };
+    walk('');
+    for (const r of list) {
+      if (seen.has(r.id)) continue;
+      ordered.push({ reason: r, belief: b, due: reasonIsDue(r, now) });
+    }
+  }
+
+  const due = ordered
+    .filter((it) => it.due)
+    .sort((a, b) => {
+      const da = Number(a.reason.reviewDue) || 0;
+      const db = Number(b.reason.reviewDue) || 0;
+      if (da !== db) return da - db;
+      const ba = beliefOrder.get(a.belief.id) || 0;
+      const bb = beliefOrder.get(b.belief.id) || 0;
+      if (ba !== bb) return ba - bb;
+      return ordered.indexOf(a) - ordered.indexOf(b);
+    });
+  const rest = ordered.filter((it) => !it.due);
+  return [...due, ...rest];
 }
 
 export function listDueReasons(now = Date.now()) {
@@ -961,12 +1054,37 @@ export function addIntent(tableId, text) {
   return i;
 }
 
+export function setTableLetter(id, letter) {
+  const t = doc.tables[id];
+  if (!isLive(t)) return false;
+  const clean = String(letter || '').trim().slice(0, 2);
+  if (!clean || clean === t.letter) return false;
+  const duplicate = Object.values(doc.tables).some((x) => isLive(x) && x.id !== id && x.letter === clean);
+  if (duplicate) return false;
+  t.letter = clean;
+  t.updatedAt = Date.now();
+  changed('intention');
+  return true;
+}
+
 export function deleteIntent(id) {
   const i = doc.intents[id];
   if (!isLive(i)) return;
   i.deleted = true;
   i.updatedAt = Date.now();
   changed('intention');
+}
+
+export function setIntentText(id, text) {
+  const i = doc.intents[id];
+  if (!isLive(i)) return false;
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  if (clean === i.text) return true;
+  i.text = clean;
+  i.updatedAt = Date.now();
+  changed('intention');
+  return true;
 }
 
 export function deleteIntentByText(id, text) {
@@ -1006,13 +1124,14 @@ export function deleteNowItem(id) {
 
 export function setNowItemText(id, text) {
   const n = doc.nowItems[id];
-  if (!isLive(n)) return;
+  if (!isLive(n)) return false;
   const clean = String(text || '').trim();
-  if (clean && clean !== n.text) {
-    n.text = clean;
-    n.updatedAt = Date.now();
-  }
+  if (!clean) return false;
+  if (clean === n.text) return true;
+  n.text = clean;
+  n.updatedAt = Date.now();
   changed('intention');
+  return true;
 }
 
 export function listTableBeliefs(tableId) {
@@ -1045,6 +1164,59 @@ export function deleteTableBelief(id) {
 
 export const NOTE_CATEGORIES = ['الهام', 'ایده', 'نیت', 'سپاس‌گزاری', 'روزانه'];
 
+function cleanCategoryName(name) {
+  return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+}
+
+export function listCustomNoteCategories() {
+  return Object.values(doc.noteCategories)
+    .filter(isLive)
+    .filter((c) => c && c.name)
+    .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
+}
+
+export function listNoteCategories() {
+  const custom = listCustomNoteCategories().map((c) => c.name);
+  const out = [...NOTE_CATEGORIES];
+  for (const name of custom) {
+    if (!out.some((x) => x.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
+}
+
+export function addNoteCategory(name) {
+  const clean = cleanCategoryName(name);
+  if (!clean) return null;
+  const all = listNoteCategories();
+  if (all.some((x) => x.toLowerCase() === clean.toLowerCase())) return null;
+  const now = Date.now();
+  const rec = { id: uid('nc'), name: clean, createdAt: now, updatedAt: now, deleted: false };
+  doc.noteCategories[rec.id] = rec;
+  changed('note');
+  return rec;
+}
+
+export function renameNoteCategory(id, name) {
+  const rec = doc.noteCategories[id];
+  if (!isLive(rec)) return false;
+  const clean = cleanCategoryName(name);
+  if (!clean) return false;
+  const duplicate = listNoteCategories().some((x) => x.toLowerCase() === clean.toLowerCase() && x !== rec.name);
+  if (duplicate) return false;
+  if (clean === rec.name) return true;
+  const oldName = rec.name;
+  const now = Date.now();
+  rec.name = clean;
+  rec.updatedAt = now;
+  for (const n of Object.values(doc.notes)) {
+    if (!isLive(n) || n.category !== oldName) continue;
+    n.category = clean;
+    n.updatedAt = now;
+  }
+  changed('note');
+  return true;
+}
+
 export function listNotes() {
   const notes = Object.values(doc.notes).filter(isLive);
   notes.sort((a, b) => {
@@ -1059,15 +1231,69 @@ export function getNote(id) {
   return isLive(n) ? n : null;
 }
 
-export function addNote() {
+export function addNote(extra = {}) {
   const now = Date.now();
   const n = {
     id: uid('n'), title: '', body: '', category: '', tags: [], pinned: false,
     dateOverride: null, createdAt: now, updatedAt: now, deleted: false,
   };
+  if (extra && typeof extra === 'object') {
+    if (typeof extra.title === 'string') n.title = extra.title;
+    if (typeof extra.body === 'string') n.body = extra.body;
+    if (typeof extra.category === 'string') n.category = extra.category;
+    if (typeof extra.linkedBeliefId === 'string') n.linkedBeliefId = extra.linkedBeliefId;
+  }
   doc.notes[n.id] = n;
   changed('note');
   return n;
+}
+
+export function syncInspirationNote(beliefId, text) {
+  const b = getBelief(beliefId);
+  if (!b) return null;
+  const id = 'nip_' + beliefId;
+  const now = Date.now();
+  const clean = String(text || '');
+  let n = doc.notes[id];
+  if (!n) {
+    if (!clean.trim()) return null;
+    n = {
+      id, title: 'الهام — ' + (b.text || ''), body: clean, category: 'الهام',
+      tags: [], pinned: false, dateOverride: null, linkedBeliefId: beliefId,
+      createdAt: now, updatedAt: now, deleted: false,
+    };
+    doc.notes[id] = n;
+    changed('note');
+    return n;
+  }
+  if (n.deleted && !clean.trim()) return null;
+  let dirty = false;
+  const titlePrefix = 'الهام — ';
+  if (n.deleted) { n.deleted = false; dirty = true; }
+  if (!n.category) { n.category = 'الهام'; dirty = true; }
+  if (typeof n.title !== 'string' || !n.title || n.title.startsWith(titlePrefix)) {
+    const nextTitle = titlePrefix + (b.text || '');
+    if (n.title !== nextTitle) { n.title = nextTitle; dirty = true; }
+  }
+  if ((n.body || '') !== clean) {
+    n.body = clean;
+    delete n.bodyHtml;
+    dirty = true;
+  }
+  if (n.bodyHtml) {
+    delete n.bodyHtml;
+    dirty = true;
+  }
+  if (n.linkedBeliefId !== beliefId) { n.linkedBeliefId = beliefId; dirty = true; }
+  if (!dirty) return n;
+  n.updatedAt = now;
+  changed('note');
+  return n;
+}
+
+export function getInspirationNote(beliefId) {
+  const n = doc.notes['nip_' + beliefId];
+  return isLive(n) ? n : null;
 }
 
 export function setNoteTitle(id, text) {
@@ -1084,8 +1310,24 @@ export function setNoteBody(id, text) {
   const n = doc.notes[id];
   if (!isLive(n)) return;
   const clean = String(text || '');
-  if (n.body === clean) return;
+  const hadHtml = !!n.bodyHtml;
+  if (n.body === clean && !hadHtml) return;
   n.body = clean;
+  delete n.bodyHtml;
+  n.updatedAt = Date.now();
+  changed('note');
+}
+
+export function setNoteContent(id, text, html) {
+  const n = doc.notes[id];
+  if (!isLive(n)) return;
+  const clean = String(text || '');
+  const cleanHtml = String(html || '');
+  const hasHtml = !!cleanHtml;
+  if (n.body === clean && (n.bodyHtml || '') === (hasHtml ? cleanHtml : '')) return;
+  n.body = clean;
+  if (hasHtml) n.bodyHtml = cleanHtml;
+  else delete n.bodyHtml;
   n.updatedAt = Date.now();
   changed('note');
 }
@@ -1093,7 +1335,7 @@ export function setNoteBody(id, text) {
 export function setNoteCategory(id, category) {
   const n = doc.notes[id];
   if (!isLive(n)) return;
-  const clean = NOTE_CATEGORIES.includes(category) ? category : '';
+  const clean = listNoteCategories().includes(category) ? category : '';
   if ((n.category || '') === clean) return;
   n.category = clean;
   n.updatedAt = Date.now();
@@ -1291,6 +1533,53 @@ export function markPracticeDay(day) {
   return true;
 }
 
+// ---------- daily mood (1..10) ----------
+
+const MOOD_DAYS_LIMIT = 365;
+const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function getMood(day) {
+  const key = String(day || '');
+  const rec = doc.moods[key];
+  if (!rec || rec.deleted) return null;
+  const score = Math.round(Number(rec.score));
+  return Number.isFinite(score) && score >= 1 && score <= 10 ? score : null;
+}
+
+export function setMood(day, score) {
+  const key = String(day || '');
+  if (!DAY_KEY_RE.test(key)) return false;
+  const value = Math.round(Number(score));
+  if (!Number.isFinite(value) || value < 1 || value > 10) return false;
+  const now = Date.now();
+  let rec = doc.moods[key];
+  if (!rec) {
+    rec = { id: key, day: key, score: value, createdAt: now, updatedAt: now, deleted: false };
+    doc.moods[key] = rec;
+  } else {
+    if (!rec.deleted && rec.score === value) return true;
+    rec.score = value;
+    rec.deleted = false;
+    rec.updatedAt = now;
+  }
+  const days = Object.values(doc.moods)
+    .filter((m) => m && !m.deleted && DAY_KEY_RE.test(String(m.day || '')))
+    .sort((a, b) => String(a.day).localeCompare(String(b.day)));
+  if (days.length > MOOD_DAYS_LIMIT) {
+    for (const old of days.slice(0, days.length - MOOD_DAYS_LIMIT)) delete doc.moods[old.id];
+  }
+  changed('mood');
+  return true;
+}
+
+export function listMoods() {
+  return Object.values(doc.moods)
+    .filter(isLive)
+    .map((m) => ({ day: String(m.day || ''), score: Math.round(Number(m.score)) }))
+    .filter((m) => DAY_KEY_RE.test(m.day) && Number.isFinite(m.score) && m.score >= 1 && m.score <= 10)
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+
 // ---------- rank history for the progress page ----------
 
 const HISTORY_POINTS_LIMIT = 240;
@@ -1350,6 +1639,78 @@ function recordRankHistory(lights) {
   touch();
   scheduleSave();
   emit('rankHistory');
+}
+
+// ---------- per-belief daily rank snapshots ----------
+
+const BELIEF_HISTORY_DAYS = 120;
+
+export function listBeliefHistory() {
+  return Object.values(doc.beliefHistory)
+    .filter(isLive)
+    .filter((d) => DAY_KEY_RE.test(String(d.day || '')) && d.ranks && typeof d.ranks === 'object')
+    .sort((a, b) => String(a.day).localeCompare(String(b.day)));
+}
+
+export function listBeliefHistoryFor(beliefId) {
+  const out = [];
+  for (const d of listBeliefHistory()) {
+    if (!Object.prototype.hasOwnProperty.call(d.ranks, beliefId)) continue;
+    const rank = Number(d.ranks[beliefId]);
+    if (!Number.isFinite(rank)) continue;
+    out.push({ day: d.day, rank: Math.max(0, Math.min(10, Math.round(rank * 1000) / 1000)) });
+  }
+  return out;
+}
+
+function recordBeliefHistory(lights) {
+  const day = localDayKey(new Date());
+  const ranks = {};
+  let any = false;
+  for (const [bid, info] of lights) {
+    const b = doc.beliefs[bid];
+    if (!b || b.deleted || b.archived) continue;
+    ranks[bid] = Math.round(Math.max(0, Math.min(10, Number(info.rank) || 0)) * 1000) / 1000;
+    any = true;
+  }
+  if (!any) return;
+  const now = Date.now();
+  let dirty = false;
+  const existing = doc.beliefHistory[day];
+  if (!existing || existing.deleted) {
+    doc.beliefHistory[day] = {
+      id: day, day, ranks,
+      createdAt: existing && existing.createdAt ? existing.createdAt : now,
+      updatedAt: now, deleted: false,
+    };
+    dirty = true;
+  } else {
+    const old = existing.ranks && typeof existing.ranks === 'object' ? existing.ranks : {};
+    const keys = new Set([...Object.keys(old), ...Object.keys(ranks)]);
+    let diff = false;
+    for (const k of keys) {
+      if (Number(old[k]) !== Number(ranks[k]) || Object.prototype.hasOwnProperty.call(old, k) !== Object.prototype.hasOwnProperty.call(ranks, k)) {
+        diff = true;
+        break;
+      }
+    }
+    if (diff) {
+      existing.ranks = ranks;
+      existing.updatedAt = now;
+      dirty = true;
+    }
+  }
+  const days = Object.values(doc.beliefHistory)
+    .filter((d) => d && !d.deleted && DAY_KEY_RE.test(String(d.day || '')))
+    .sort((a, b) => String(a.day).localeCompare(String(b.day)));
+  if (days.length > BELIEF_HISTORY_DAYS) {
+    for (const old of days.slice(0, days.length - BELIEF_HISTORY_DAYS)) delete doc.beliefHistory[old.id];
+    dirty = true;
+  }
+  if (!dirty) return;
+  touch();
+  scheduleSave();
+  emit('beliefHistory');
 }
 
 // ---------- light & rank ----------
@@ -1457,6 +1818,7 @@ export function computeLights() {
     info.actionGlow = info.done / (info.done + 3);
   }
   recordRankHistory(lights);
+  recordBeliefHistory(lights);
   return lights;
 }
 

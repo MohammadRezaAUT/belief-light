@@ -220,6 +220,12 @@
           <button id="progress-achievements-btn" class="btn small" type="button">دستاوردها</button>
         </div>
       </header>
+      <div class="pr-view-switch" role="tablist" aria-label="نمای پیشرفت">
+        <button type="button" role="tab" class="pr-view-btn active" data-pr-view="overall" aria-selected="true">کلی</button>
+        <button type="button" role="tab" class="pr-view-btn" data-pr-view="belief" aria-selected="false">یک باور</button>
+      </div>
+      <div id="pr-mood" class="pr-mood-host"></div>
+      <div id="pr-view-overall" class="progress-view">
       <div class="progress-grid">
         <div class="progress-chart-card" id="progress-chart-card">
           <div class="pr-card-head">نمودار رتبهٔ باورها</div>
@@ -244,6 +250,15 @@
           <div id="progress-goal-bars" class="pr-goal-bars" role="img" aria-label="شمار روزهای تمرین هشت هفتهٔ گذشته"></div>
           <div id="progress-goal-hint" class="pr-goal-hint"></div>
         </div>
+      </div>
+      <div id="pr-analysis" class="pr-analysis"></div>
+      </div>
+      <div id="pr-view-belief" class="progress-view hidden">
+        <div class="pr-belief-picker">
+          <label for="pr-belief-select" class="pr-belief-picker-label">باور را انتخاب کن</label>
+          <select id="pr-belief-select" class="pr-belief-select" aria-label="انتخاب باور برای دیدن پیشرفت"></select>
+        </div>
+        <div id="pr-belief-body" class="pr-belief-body"></div>
       </div>
     </div>
   </section>
@@ -791,6 +806,12 @@
           <li>در تنظیمات «تم خودکار روز و شب» را روشن کن و یک تم روشن برای روز و یک تم تیره برای شب انتخاب کن؛ برنامه سر طلوع و غروب یا ساعت‌های دلخواه خودش بین‌شان جابه‌جا می‌شود و تا وقتی روشن است انتخاب دستی تم کنار می‌رود.</li>
           <li>یک اتصال را انتخاب کن و «نوشتن روی خط» را بزن تا متن روی خود خط، وسط آن و در راستای خط بنشیند.</li>
           <li>نمای «یادداشت»: یادداشت با تاریخ و ساعت شمسی، عکس، ویس، دسته و برچسب؛ مثل Notes گوشی، با سنجاق و جست‌وجو.</li>
+          <li>در یادداشت‌ها می‌شود دستهٔ دلخواه ساخت و نام دسته‌های دلخواه را عوض کرد؛ برای رنگ‌آمیزی، بخشی از متن را انتخاب کن و یکی از رنگ‌های نوار «رنگ متن» را بزن. «بررسی نوشتاری» با کلید شخصی هوش مصنوعی کار می‌کند و همیشه اول پیش‌نمایش را نشان می‌دهد.</li>
+          <li>در «امروز» باور پیشنهادی تا پایان روز ثابت می‌ماند و فقط با «یک باور دیگر نشانم بده» عوض می‌شود؛ از همان کارت می‌شود همهٔ دلیل‌ها را دید، دلیل تازه افزود یا وارد دنیای عمل شد. بخش «افزودن دلیل به هر باور» هم برای همهٔ باورهای فعال هست.</li>
+          <li>در صفحهٔ «مرور امروز» اول دلیل‌های سررسید و بعد بقیهٔ دلیل‌ها به ترتیب می‌آیند؛ روی هر کارت می‌شود دلیل را ویرایش کرد یا دلیل تازه نوشت و در پایان جلسه، پیام پایان همهٔ مرورها دیده می‌شود.</li>
+          <li>در «نیت»ها درصد هر جدول از میانگین احساس‌های وصل‌شده با سقف ۸ از ۱۰ ساخته می‌شود و حرف جدول، نیت‌ها، «همین حالا»ها و نام احساس‌ها همه قابل ویرایش‌اند.</li>
+          <li>در «پیشرفت» می‌شود بین نمای «کلی» و «یک باور» جابه‌جا شد؛ نمودارهای دایره‌ای ترکیب نور، وضعیت باورها و کارها، کارت‌های تحلیل، روند روزانهٔ هر باور و نمودار حال روز با ادامهٔ نمرهٔ روز قبل (خط‌چین) دیده می‌شود. سوال حال روز از ۱ تا ۱۰ در «امروز» و «پیشرفت» هست.</li>
+          <li>متن الهام میدان عمل هر باور خودکار در یادداشت‌های دستهٔ «الهام» ذخیره می‌شود؛ برای هر باور یک یادداشت پیوسته ساخته یا به‌روز می‌شود.</li>
           <li>با یک انگشت (یا ماوس) بوم را جابه‌جا کن و با دو انگشت (یا چرخ ماوس) زوم کن.</li>
         </ul>
       </section>

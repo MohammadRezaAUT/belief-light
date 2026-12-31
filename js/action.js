@@ -2,7 +2,7 @@
 
 import {
   FIXED_QUESTIONS, getPrompts, getBelief,
-  getInspiration, setInspiration,
+  getInspiration, setInspiration, syncInspirationNote,
   listTasks, addTask, toggleTask, setTaskText, setTaskNote, deleteTask, setTaskDaily,
   addPrompt, setPromptText, deletePrompt,
   rankLabel, rankColor, faNum,
@@ -24,6 +24,27 @@ export function createActionWorld() {
   let hideTimer = 0;
   let lightsMap = new Map();
   let inspFor = '';
+  let inspTimer = 0;
+  let inspPending = null;
+
+  function flushInspirationNote() {
+    if (inspTimer) { clearTimeout(inspTimer); inspTimer = 0; }
+    if (!inspPending) return;
+    const pending = inspPending;
+    inspPending = null;
+    syncInspirationNote(pending.beliefId, pending.text);
+  }
+
+  function scheduleInspirationNote(beliefId, text) {
+    if (inspTimer) clearTimeout(inspTimer);
+    inspPending = { beliefId, text };
+    inspTimer = setTimeout(() => {
+      inspTimer = 0;
+      const pending = inspPending;
+      inspPending = null;
+      if (pending) syncInspirationNote(pending.beliefId, pending.text);
+    }, 900);
+  }
 
   function grow(el) {
     if (!el || el.tagName !== 'TEXTAREA') return;
@@ -258,6 +279,7 @@ export function createActionWorld() {
   function open(beliefId, opts = {}) {
     const belief = getBelief(beliefId);
     if (!belief) return;
+    flushInspirationNote();
 
     if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
     currentId = beliefId;
@@ -284,6 +306,11 @@ export function createActionWorld() {
 
   function close() {
     if (!opened) return;
+    if (inspPending && inspFor) {
+      inspPending.beliefId = inspFor;
+      inspPending.text = inspEl.value;
+    }
+    flushInspirationNote();
     opened = false;
     currentId = null;
     inspFor = '';
@@ -350,7 +377,17 @@ export function createActionWorld() {
 
   inspEl.addEventListener('input', () => {
     grow(inspEl);
-    if (inspFor) setInspiration(inspFor, inspEl.value);
+    if (inspFor) {
+      setInspiration(inspFor, inspEl.value);
+      scheduleInspirationNote(inspFor, inspEl.value);
+    }
+  });
+  inspEl.addEventListener('blur', () => {
+    if (inspFor && inspPending) flushInspirationNote();
+  });
+  window.addEventListener('pagehide', flushInspirationNote);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushInspirationNote();
   });
 
   // keep the fixed list referenced so a trimmed build never drops it

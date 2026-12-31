@@ -1,11 +1,14 @@
-// Belief Light — the «امروز» page: one suggested belief, one action for today,
-// an inspiration box that becomes today's note, and the practice streak.
+// Belief Light — the «امروز» page: one fixed suggested belief for the day, one
+// action for today, adding reasons, the inspiration box, mood question and streak.
 
 import {
   getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
-  addNote, setNoteBody, setNoteCategory, listPracticeDays, markPracticeDay, resetDailyTasks,
-  listBeliefTags, beliefHasTag, getPracticeCount,
+  syncInspirationNote, listPracticeDays, markPracticeDay, resetDailyTasks,
+  listBeliefTags, beliefHasTag, getPracticeCount, getBelief, addReason, nextReasonPosition,
 } from './store.js';
+import { createMoodCard } from './mood.js';
+
+const SUGGESTION_KEY = 'belief-light:today-suggestion';
 
 function hexRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
@@ -42,8 +45,23 @@ function rgbaCss(c, a) {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 }
 
+function readStoredSuggestion() {
+  try {
+    const raw = localStorage.getItem(SUGGESTION_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p && typeof p.day === 'string' && typeof p.beliefId === 'string') return p;
+  } catch (err) { /* ignore */ }
+  return null;
+}
+
+function writeStoredSuggestion(day, beliefId) {
+  try { localStorage.setItem(SUGGESTION_KEY, JSON.stringify({ day, beliefId })); } catch (err) { /* ignore */ }
+}
+
 export function createToday({
   onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, getDailyGoal, getWeeklyGoal,
+  onOpenBelief, onOpenReasons,
 } = {}) {
   const root = document.getElementById('today');
   const bodyEl = document.getElementById('today-body');
@@ -51,7 +69,8 @@ export function createToday({
 
   let lightsMap = new Map();
   let active = false;
-  let suggestionIndex = -1;
+  let suggestedId = '';
+  let suggestedDay = '';
   let cheer = null;
   let cheerTimer = 0;
   let goalCheer = false;
@@ -61,6 +80,10 @@ export function createToday({
   let inspireDraft = '';
   let draftDay = '';
   let activeTag = '';
+  let addSuggestedOpen = false;
+  let addSuggestedDraft = '';
+  let anyBeliefId = '';
+  let anyReasonDraft = '';
 
   function currentGoal() {
     const raw = getDailyGoal ? Number(getDailyGoal()) : 3;
@@ -86,25 +109,41 @@ export function createToday({
     return n;
   }
 
-  function visibleBeliefs() {
-    const all = sortedBeliefs();
-    const tags = listBeliefTags();
-    if (activeTag && !tags.some((t) => t.name === activeTag)) activeTag = '';
-    const list = activeTag ? all.filter((b) => beliefHasTag(b, activeTag)) : all;
-    return list.length ? list : all;
-  }
-
   function sortedBeliefs() {
     return listBeliefs().slice().sort((a, b) =>
       ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
   }
 
-  function ensureSuggestion(count) {
-    if (suggestionIndex >= 0 && suggestionIndex < count) return;
+  function filteredBeliefs(all) {
+    const tags = listBeliefTags();
+    if (activeTag && !tags.some((t) => t.name === activeTag)) activeTag = '';
+    if (!activeTag) return all;
+    const list = all.filter((b) => beliefHasTag(b, activeTag));
+    return list.length ? list : all;
+  }
+
+  function ensureSuggestion(all) {
     const key = dayKeyOf(new Date());
+    const stored = readStoredSuggestion();
+    if (stored && stored.day === key) {
+      const found = all.find((b) => b.id === stored.beliefId);
+      if (found) {
+        suggestedId = found.id;
+        suggestedDay = key;
+        return found;
+      }
+    }
+    if (suggestedId && suggestedDay === key) {
+      const still = all.find((b) => b.id === suggestedId);
+      if (still) return still;
+    }
     let h = 0;
     for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
-    suggestionIndex = Math.abs(h) % count;
+    const pick = all[Math.abs(h) % all.length];
+    suggestedId = pick.id;
+    suggestedDay = key;
+    writeStoredSuggestion(key, pick.id);
+    return pick;
   }
 
   function tasksForBelief(beliefId) {
@@ -169,8 +208,8 @@ export function createToday({
       cheerTimer = 0;
       if (!cheer) return;
       cheer = null;
-      const active = document.activeElement;
-      if (active && bodyEl.contains(active) && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT')) {
+      const activeEl = document.activeElement;
+      if (activeEl && bodyEl.contains(activeEl) && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')) {
         const el = bodyEl.querySelector('.today-cheer');
         if (el) el.remove();
         return;
@@ -290,6 +329,145 @@ export function createToday({
     bodyEl.append(card);
   }
 
+  function addReasonFor(belief, text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const pos = nextReasonPosition(belief.id, null);
+    const rec = addReason(belief.id, null, clean, pos.x, pos.y);
+    if (!rec) return false;
+    const info = lightsMap.get(belief.id);
+    const rank = info ? info.rank : 0;
+    if (onToast) onToast('دلیل ثبت شد؛ نور «' + (belief.text || '').slice(0, 26) + '» بیشتر شد (' + rankLabel(rank) + ')');
+    return true;
+  }
+
+  function renderSuggestedActions(belief) {
+    const actions = document.createElement('div');
+    actions.className = 'td-belief-actions';
+    const reasonsBtn = document.createElement('button');
+    reasonsBtn.type = 'button';
+    reasonsBtn.className = 'btn small';
+    reasonsBtn.textContent = 'همهٔ دلیل‌ها';
+    reasonsBtn.addEventListener('click', () => {
+      if (onOpenReasons) onOpenReasons(belief.id);
+    });
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn small';
+    addBtn.textContent = addSuggestedOpen ? 'بستن فرم دلیل' : 'افزودن دلیل';
+    addBtn.setAttribute('aria-expanded', addSuggestedOpen ? 'true' : 'false');
+    addBtn.addEventListener('click', () => {
+      addSuggestedOpen = !addSuggestedOpen;
+      if (!addSuggestedOpen) addSuggestedDraft = '';
+      render();
+    });
+    const worldBtn = document.createElement('button');
+    worldBtn.type = 'button';
+    worldBtn.className = 'btn small primary';
+    worldBtn.textContent = 'دنیای عمل';
+    worldBtn.addEventListener('click', () => {
+      if (onOpenBelief) onOpenBelief(belief.id);
+    });
+    actions.append(reasonsBtn, addBtn, worldBtn);
+    return actions;
+  }
+
+  function renderSuggestedAddForm(belief) {
+    const form = document.createElement('form');
+    form.className = 'td-inline-form';
+    const ta = document.createElement('textarea');
+    ta.className = 'td-inline-input';
+    ta.rows = 2;
+    ta.placeholder = 'دلیل تازه برای این باور…';
+    ta.setAttribute('aria-label', 'دلیل تازه برای باور پیشنهادی');
+    ta.value = addSuggestedDraft;
+    ta.addEventListener('input', () => { addSuggestedDraft = ta.value; });
+    const row = document.createElement('div');
+    row.className = 'td-inline-actions';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'btn primary small';
+    save.textContent = 'ثبت دلیل';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn small';
+    cancel.textContent = 'انصراف';
+    cancel.addEventListener('click', () => {
+      addSuggestedOpen = false;
+      addSuggestedDraft = '';
+      render();
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!addReasonFor(belief, ta.value)) { try { ta.focus(); } catch (err) { /* ignore */ } return; }
+      addSuggestedOpen = false;
+      addSuggestedDraft = '';
+      render();
+    });
+    row.append(save, cancel);
+    form.append(ta, row);
+    requestAnimationFrame(() => { try { ta.focus({ preventScroll: true }); } catch (err) { /* ignore */ } });
+    return form;
+  }
+
+  function renderAnyReason(all) {
+    const choices = filteredBeliefs(all);
+    if (!choices.length) return null;
+    if (!anyBeliefId || !choices.some((b) => b.id === anyBeliefId)) {
+      anyBeliefId = choices[0].id;
+    }
+    const card = document.createElement('section');
+    card.className = 'today-any-reason';
+    const head = document.createElement('div');
+    head.className = 'td-card-head';
+    head.textContent = 'افزودن دلیل به هر باور';
+    const hint = document.createElement('p');
+    hint.className = 'td-any-hint';
+    hint.textContent = activeTag
+      ? 'صافی برچسب فقط این فهرست را محدود می‌کند؛ باور پیشنهادی امروز ثابت می‌ماند.'
+      : 'هر باوری را انتخاب کن و دلیل تازه‌اش را همان‌جا بنویس.';
+
+    const select = document.createElement('select');
+    select.className = 'td-select';
+    select.setAttribute('aria-label', 'انتخاب باور برای افزودن دلیل');
+    for (const b of choices) {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = b.text || 'بی‌نام';
+      if (b.id === anyBeliefId) opt.selected = true;
+      select.append(opt);
+    }
+    select.addEventListener('change', () => { anyBeliefId = select.value; });
+
+    const form = document.createElement('form');
+    form.className = 'td-inline-form td-any-form';
+    const ta = document.createElement('textarea');
+    ta.className = 'td-inline-input';
+    ta.rows = 2;
+    ta.placeholder = 'چرا؟ چه چیزی این را ثابت می‌کند؟';
+    ta.setAttribute('aria-label', 'دلیل تازه');
+    ta.value = anyReasonDraft;
+    ta.addEventListener('input', () => { anyReasonDraft = ta.value; });
+    const row = document.createElement('div');
+    row.className = 'td-inline-actions';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'btn primary small';
+    save.textContent = 'ثبت دلیل';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const belief = getBelief(anyBeliefId);
+      if (!belief) return;
+      if (!addReasonFor(belief, ta.value)) { try { ta.focus(); } catch (err) { /* ignore */ } return; }
+      anyReasonDraft = '';
+      render();
+    });
+    row.append(save);
+    form.append(ta, row);
+    card.append(head, hint, select, form);
+    return card;
+  }
+
   function render() {
     if (!active || !bodyEl) return;
     renderStreak();
@@ -297,12 +475,16 @@ export function createToday({
     if (draftDay !== dayKey) {
       draftDay = dayKey;
       inspireDraft = '';
+      addSuggestedOpen = false;
+      addSuggestedDraft = '';
+      anyReasonDraft = '';
     }
     bodyEl.textContent = '';
     renderGoalCard();
+    bodyEl.append(createMoodCard({ onChange: () => { if (active) render(); } }));
 
-    const beliefs = visibleBeliefs();
-    if (!beliefs.length) {
+    const all = sortedBeliefs();
+    if (!all.length) {
       bodyEl.style.removeProperty('--td-col');
       const p = document.createElement('p');
       p.className = 'td-empty today-empty';
@@ -311,7 +493,7 @@ export function createToday({
       return;
     }
 
-    // colour tag filter
+    // colour tag filter (filters the «add reason to any belief» choices)
     const availableTags = listBeliefTags();
     if (availableTags.length) {
       const filters = document.createElement('div');
@@ -324,12 +506,7 @@ export function createToday({
       allChip.textContent = 'همه';
       allChip.setAttribute('aria-pressed', !activeTag ? 'true' : 'false');
       allChip.addEventListener('click', () => {
-        if (activeTag) {
-          activeTag = '';
-          suggestionIndex = -1;
-          cheer = null;
-          render();
-        }
+        if (activeTag) { activeTag = ''; render(); }
       });
       filters.append(allChip);
       for (const tag of availableTags) {
@@ -349,8 +526,6 @@ export function createToday({
         }
         chip.addEventListener('click', () => {
           activeTag = activeTag === tag.name ? '' : tag.name;
-          suggestionIndex = -1;
-          cheer = null;
           render();
         });
         filters.append(chip);
@@ -358,15 +533,13 @@ export function createToday({
       bodyEl.append(filters);
     }
 
-    ensureSuggestion(beliefs.length);
-    if (suggestionIndex < 0 || suggestionIndex >= beliefs.length) suggestionIndex = 0;
-    const belief = beliefs[suggestionIndex];
+    const belief = ensureSuggestion(all);
     const info = lightsMap.get(belief.id);
     const rank = info ? info.rank : 0;
     const col = rankColor(rank);
     bodyEl.style.setProperty('--td-col', `${col[0]}, ${col[1]}, ${col[2]}`);
 
-    // the suggested belief with its colour and rank
+    // the fixed suggested belief with its colour, rank and actions
     const beliefCard = document.createElement('div');
     beliefCard.className = 'today-belief';
     const label = document.createElement('div');
@@ -416,6 +589,8 @@ export function createToday({
       voiceRow.append(play, dur);
       beliefCard.append(voiceRow);
     }
+    beliefCard.append(renderSuggestedActions(belief));
+    if (addSuggestedOpen) beliefCard.append(renderSuggestedAddForm(belief));
     bodyEl.append(beliefCard);
 
     const another = document.createElement('button');
@@ -423,9 +598,14 @@ export function createToday({
     another.className = 'btn small today-another';
     another.textContent = 'یک باور دیگر نشانم بده';
     another.addEventListener('click', () => {
-      const list = visibleBeliefs();
-      if (!list.length) return;
-      suggestionIndex = ((suggestionIndex < 0 ? 0 : suggestionIndex) + 1) % list.length;
+      if (!all.length) return;
+      const idx = all.findIndex((b) => b.id === suggestedId);
+      const next = all[(idx < 0 ? 0 : idx + 1) % all.length];
+      suggestedId = next.id;
+      suggestedDay = dayKeyOf(new Date());
+      writeStoredSuggestion(dayKeyOf(new Date()), next.id);
+      addSuggestedOpen = false;
+      addSuggestedDraft = '';
       cheer = null;
       render();
     });
@@ -473,7 +653,7 @@ export function createToday({
 
     renderCheer();
 
-    // the inspiration box that becomes today's note
+    // the inspiration box that becomes the belief's linked inspiration note
     const inspireCard = document.createElement('div');
     inspireCard.className = 'today-inspire';
     const inspireHead = document.createElement('div');
@@ -496,16 +676,19 @@ export function createToday({
         try { input.focus(); } catch (err) { /* ignore */ }
         return;
       }
-      const note = addNote();
+      const current = getBelief(belief.id);
+      if (!current) return;
+      const note = syncInspirationNote(current.id, body);
       if (!note) return;
-      setNoteBody(note.id, body);
-      setNoteCategory(note.id, 'الهام');
       inspireDraft = '';
       input.value = '';
-      if (onToast) onToast('به یادداشت‌های امروز اضافه شد');
+      if (onToast) onToast('در یادداشت‌های الهام ذخیره شد');
     });
     inspireCard.append(inspireHead, input, save);
     bodyEl.append(inspireCard);
+
+    const anyCard = renderAnyReason(all);
+    if (anyCard) bodyEl.append(anyCard);
   }
 
   return {

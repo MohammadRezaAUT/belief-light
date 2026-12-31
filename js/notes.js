@@ -2,14 +2,68 @@
 // with photos, voice memos, tags, categories and Jalali date & time.
 
 import {
-  listNotes, getNote, addNote, setNoteTitle, setNoteBody, setNoteCategory,
+  listNotes, getNote, addNote, setNoteTitle, setNoteBody, setNoteContent, setNoteCategory,
   toggleNotePin, addNoteTag, removeNoteTag, setNoteDate, deleteNote,
   listNoteMedia, addNoteMedia, deleteNoteMedia, serializedSize,
-  NOTE_CATEGORIES, faNum,
+  NOTE_CATEGORIES, listNoteCategories, listCustomNoteCategories,
+  addNoteCategory, renameNoteCategory, faNum,
 } from './store.js';
+import {
+  isSpellConfigured, openSpellSettings, requestCorrection, showSpellPreview,
+} from './spellcheck.js';
 import {
   J_MONTHS, dateToJalaliParts, validJalaliParts,
 } from './jalali.js';
+
+const NOTE_COLOR_OPTIONS = [
+  { cls: 'nt-c-gold', label: 'طلایی' },
+  { cls: 'nt-c-rose', label: 'صورتی' },
+  { cls: 'nt-c-lav', label: 'بنفش' },
+  { cls: 'nt-c-teal', label: 'فیروزه‌ای' },
+  { cls: 'nt-c-green', label: 'سبز' },
+  { cls: 'nt-c-blue', label: 'آبی' },
+];
+const NOTE_COLOR_RE = /^nt-c-(gold|rose|lav|teal|green|blue|plain)$/;
+const NOTE_COLOR_MARK_RE = /class="nt-c-(?:gold|rose|lav|teal|green|blue|plain)"/;
+
+function sanitizeNoteHtml(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(html || '');
+  const out = document.createElement('div');
+  const walk = (node, dest) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        dest.appendChild(document.createTextNode(child.nodeValue || ''));
+        continue;
+      }
+      if (child.nodeType !== 1) continue;
+      const tag = child.tagName;
+      if (tag === 'BR') { dest.appendChild(document.createElement('br')); continue; }
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') continue;
+      if (tag === 'SPAN') {
+        const cls = [...child.classList].find((c) => NOTE_COLOR_RE.test(c));
+        if (cls) {
+          const span = document.createElement('span');
+          span.className = cls;
+          walk(child, span);
+          dest.appendChild(span);
+          continue;
+        }
+      }
+      if (tag === 'DIV' || tag === 'P' || tag === 'LI') {
+        if (dest.childNodes.length) dest.appendChild(document.createElement('br'));
+        walk(child, dest);
+        continue;
+      }
+      walk(child, dest);
+    }
+  };
+  walk(tpl.content, out);
+  for (const sp of [...out.querySelectorAll('span')]) {
+    if (!sp.textContent && !sp.querySelector('br')) sp.remove();
+  }
+  return out.innerHTML;
+}
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -148,8 +202,107 @@ export function createNotes({ onConfirm, onToast } = {}) {
   let audioId = null;
   let createdEl = null;
   let editedEl = null;
+  let catDialog = null;
+  let activeSelectionHandler = null;
 
   function toast(msg) { if (onToast) onToast(msg); }
+
+  function detachSelectionHandler() {
+    if (activeSelectionHandler) {
+      document.removeEventListener('selectionchange', activeSelectionHandler);
+      activeSelectionHandler = null;
+    }
+  }
+
+  function closeCategoryDialog() {
+    if (!catDialog) return;
+    catDialog.remove();
+    catDialog = null;
+  }
+
+  function openCategoryDialog({ mode = 'add', id = '', name = '', onDone } = {}) {
+    closeCategoryDialog();
+    const overlay = document.createElement('div');
+    overlay.className = 'nt-cat-modal';
+    const box = document.createElement('div');
+    box.className = 'nt-cat-box';
+    const title = document.createElement('h2');
+    title.className = 'nt-cat-modal-title';
+    title.textContent = mode === 'rename' ? 'تغییر نام دسته' : 'دستهٔ تازه';
+    const hint = document.createElement('p');
+    hint.className = 'nt-cat-modal-hint';
+    hint.textContent = mode === 'rename'
+      ? 'نام تازه روی همهٔ یادداشت‌های این دسته هم می‌نشیند.'
+      : 'یک نام کوتاه برای دستهٔ دلخواهت بنویس؛ بعد می‌شود در فهرست یادداشت‌ها انتخابش کرد.';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'nt-cat-modal-input';
+    input.value = name || '';
+    input.maxLength = 24;
+    input.placeholder = 'مثلاً: خواب، سفر، کار…';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'نام دسته');
+    const err = document.createElement('p');
+    err.className = 'nt-cat-modal-err';
+    const actions = document.createElement('div');
+    actions.className = 'nt-cat-modal-actions';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn primary';
+    save.textContent = mode === 'rename' ? 'ذخیرهٔ نام' : 'ساختن دسته';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn';
+    cancel.textContent = 'انصراف';
+    const submit = () => {
+      const value = input.value.trim();
+      if (!value) {
+        err.textContent = 'نام دسته نمی‌تواند خالی باشد';
+        try { input.focus(); } catch (e) { /* ignore */ }
+        return;
+      }
+      if (mode === 'rename') {
+        const cleanName = value.replace(/\s+/g, ' ').trim().slice(0, 24);
+        if (!renameNoteCategory(id, cleanName)) {
+          err.textContent = 'این نام خالی یا تکراری است';
+          try { input.focus(); } catch (e) { /* ignore */ }
+          return;
+        }
+        closeCategoryDialog();
+        if (onDone) onDone(cleanName, null);
+        return;
+      }
+      const rec = addNoteCategory(value);
+      if (!rec) {
+        err.textContent = 'این نام خالی یا تکراری است';
+        try { input.focus(); } catch (e) { /* ignore */ }
+        return;
+      }
+      closeCategoryDialog();
+      if (onDone) onDone(rec.name, rec);
+    };
+    save.addEventListener('click', submit);
+    cancel.addEventListener('click', closeCategoryDialog);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        submit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCategoryDialog();
+      }
+    });
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeCategoryDialog(); });
+    actions.append(save, cancel);
+    box.append(title, hint, input, err, actions);
+    overlay.append(box);
+    document.body.append(overlay);
+    catDialog = overlay;
+    requestAnimationFrame(() => { try { input.focus({ preventScroll: true }); } catch (e) { /* ignore */ } });
+  }
 
   function sizeCheck() {
     if (serializedSize() > 92000) {
@@ -343,21 +496,64 @@ export function createNotes({ onConfirm, onToast } = {}) {
 
   function renderCats(all, counts) {
     while (catsEl.firstChild) catsEl.removeChild(catsEl.firstChild);
-    const items = ['همه', ...NOTE_CATEGORIES, 'بدون دسته'];
-    for (const name of items) {
-      if (name === 'بدون دسته' && !counts.get('بدون دسته') && activeCat !== 'بدون دسته') continue;
+    const categories = listNoteCategories();
+    const custom = listCustomNoteCategories();
+    const customById = new Map(custom.map((c) => [c.name, c]));
+    const items = ['همه', ...categories, 'بدون دسته'];
+
+    const makeCatBtn = (name, label, isCustom) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'nt-cat' + (activeCat === name ? ' active' : '');
       b.setAttribute('aria-pressed', activeCat === name ? 'true' : 'false');
-      const n = name === 'همه' ? all : (counts.get(name) || 0);
-      b.textContent = name + (n ? ' ' + faNum(n) : '');
+      b.textContent = label;
       b.addEventListener('click', () => {
         activeCat = name;
         renderList();
       });
-      catsEl.append(b);
+      if (!isCustom) return b;
+      const wrap = document.createElement('span');
+      wrap.className = 'nt-cat-wrap';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'nt-cat-edit';
+      edit.textContent = '✎';
+      edit.title = 'تغییر نام دسته';
+      edit.setAttribute('aria-label', 'تغییر نام دستهٔ ' + name);
+      edit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rec = customById.get(name);
+        if (!rec) return;
+        openCategoryDialog({
+          mode: 'rename',
+          id: rec.id,
+          name: rec.name,
+          onDone: (newName) => {
+            if (activeCat === name) activeCat = newName;
+            renderList();
+          },
+        });
+      });
+      wrap.append(b, edit);
+      return wrap;
+    };
+
+    for (const name of items) {
+      if (name === 'بدون دسته' && !counts.get('بدون دسته') && activeCat !== 'بدون دسته') continue;
+      const n = name === 'همه' ? all : (counts.get(name) || 0);
+      const label = name + (n ? ' ' + faNum(n) : '');
+      const isCustom = customById.has(name);
+      catsEl.append(makeCatBtn(name, label, isCustom));
     }
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'nt-cat nt-cat-add';
+    add.textContent = '+ دستهٔ تازه';
+    add.setAttribute('aria-label', 'ساختن دستهٔ تازه');
+    add.addEventListener('click', () => {
+      openCategoryDialog({ mode: 'add', onDone: () => renderList() });
+    });
+    catsEl.append(add);
   }
 
   function renderTagFilters(tags) {
@@ -397,6 +593,9 @@ export function createNotes({ onConfirm, onToast } = {}) {
   function renderList() {
     while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
     const all = listNotes();
+    if (activeCat !== 'همه' && activeCat !== 'بدون دسته' && !listNoteCategories().includes(activeCat)) {
+      activeCat = 'همه';
+    }
     const counts = new Map();
     for (const n of all) {
       const key = n.category || 'بدون دسته';
@@ -459,6 +658,8 @@ export function createNotes({ onConfirm, onToast } = {}) {
     stopRecorder(true);
     stopAudio();
     closeViewer();
+    closeCategoryDialog();
+    detachSelectionHandler();
     editorId = null;
     recRefs = null;
     createdEl = null;
@@ -492,7 +693,10 @@ export function createNotes({ onConfirm, onToast } = {}) {
   function renderEditor() {
     const note = getNote(editorId);
     if (!note) { closeEditor(); return; }
+    detachSelectionHandler();
     while (editorEl.firstChild) editorEl.removeChild(editorEl.firstChild);
+    let bodyEditor = null;
+    let savedRange = null;
 
     // header
     const head = document.createElement('div');
@@ -550,7 +754,76 @@ export function createNotes({ onConfirm, onToast } = {}) {
       closeEditor();
     });
 
-    actions.append(copyBtn, pinBtn, delBtn);
+    const spellBtn = document.createElement('button');
+    spellBtn.type = 'button';
+    spellBtn.className = 'btn small nt-spell-btn';
+    spellBtn.textContent = 'بررسی نوشتاری';
+    spellBtn.disabled = !isSpellConfigured();
+    spellBtn.title = isSpellConfigured()
+      ? 'بررسی املا و نگارش با هوش مصنوعی؛ اول پیش‌نمایش را می‌بینی'
+      : 'اول در تنظیمات تصحیح نوشتاری کلید API را وارد کن';
+
+    const spellSettingsBtn = document.createElement('button');
+    spellSettingsBtn.type = 'button';
+    spellSettingsBtn.className = 'btn small';
+    spellSettingsBtn.textContent = 'تنظیمات تصحیح';
+    spellSettingsBtn.title = 'تنظیم کلید و سرویس تصحیح نوشتاری (فقط روی همین دستگاه)';
+    spellSettingsBtn.addEventListener('click', () => {
+      openSpellSettings({
+        onSaved: () => {
+          toast('تنظیمات تصحیح نوشتاری ذخیره شد');
+          if (editorId) renderEditor();
+        },
+      });
+    });
+
+    spellBtn.addEventListener('click', async () => {
+      const noteId = editorId;
+      const current = getNote(noteId);
+      if (!current) return;
+      const original = String(current.body || '').trim();
+      if (!original) {
+        toast('اول چیزی در یادداشت بنویس');
+        return;
+      }
+      if (!isSpellConfigured()) {
+        toast('اول در تنظیمات تصحیح نوشتاری کلید API را وارد کن');
+        return;
+      }
+      const hasColors = !!current.bodyHtml && NOTE_COLOR_MARK_RE.test(current.bodyHtml);
+      spellBtn.disabled = true;
+      spellBtn.textContent = 'در حال بررسی…';
+      try {
+        const corrected = await requestCorrection(original);
+        if (corrected === original) {
+          toast('متن نیاز به اصلاحی نداشت');
+          return;
+        }
+        showSpellPreview({
+          original,
+          corrected,
+          hasColors,
+          onApply: (out) => {
+            if (!getNote(noteId)) return;
+            setNoteContent(noteId, out, '');
+            if (editorId === noteId && bodyEditor) {
+              bodyEditor.textContent = out;
+              savedRange = null;
+            }
+            toast('متن اصلاح شد');
+          },
+        });
+      } catch (err) {
+        toast((err && err.message) || 'تصحیح نوشتاری انجام نشد');
+      } finally {
+        if (document.body.contains(spellBtn)) {
+          spellBtn.disabled = !isSpellConfigured();
+          spellBtn.textContent = 'بررسی نوشتاری';
+        }
+      }
+    });
+
+    actions.append(copyBtn, spellBtn, spellSettingsBtn, pinBtn, delBtn);
     head.append(back, actions);
 
     // dates
@@ -678,16 +951,147 @@ export function createNotes({ onConfirm, onToast } = {}) {
     titleInput.spellcheck = false;
     titleInput.addEventListener('input', () => setNoteTitle(editorId, titleInput.value));
 
-    // body
-    const bodyInput = document.createElement('textarea');
-    bodyInput.className = 'nt-ed-body';
-    bodyInput.rows = 6;
-    bodyInput.placeholder = 'هر چه در دلت است…';
-    bodyInput.value = note.body || '';
-    bodyInput.addEventListener('input', () => {
-      grow(bodyInput);
-      setNoteBody(editorId, bodyInput.value);
+    // body: rich editor that grows with its text and supports colouring a selection
+    function readEditorText() {
+      if (!bodyEditor) return '';
+      let t = String(bodyEditor.innerText || '').replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
+      t = t.replace(/\r\n/g, '\n').replace(/\n$/, '');
+      return t;
+    }
+
+    function saveEditorContent() {
+      if (!editorId || !bodyEditor) return;
+      const text = readEditorText();
+      const cleanHtml = sanitizeNoteHtml(bodyEditor.innerHTML);
+      const hasColor = NOTE_COLOR_MARK_RE.test(cleanHtml);
+      setNoteContent(editorId, text, hasColor ? cleanHtml : '');
+    }
+
+    function applyNoteColor(cls) {
+      if (!savedRange || !bodyEditor.contains(savedRange.commonAncestorContainer)) {
+        toast('اول بخشی از متن را انتخاب کن و بعد رنگ را بزن');
+        return;
+      }
+      const range = savedRange.cloneRange();
+      try {
+        bodyEditor.focus({ preventScroll: true });
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (err) { /* ignore */ }
+      const frag = range.extractContents();
+      for (const sp of [...frag.querySelectorAll('span')]) {
+        if ([...sp.classList].some((c) => NOTE_COLOR_RE.test(c))) {
+          const parent = sp.parentNode;
+          if (!parent) continue;
+          while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+          parent.removeChild(sp);
+        }
+      }
+      const span = document.createElement('span');
+      span.className = cls;
+      span.appendChild(frag);
+      range.insertNode(span);
+      try {
+        const nr = document.createRange();
+        nr.selectNodeContents(span);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(nr);
+        savedRange = nr.cloneRange();
+      } catch (err) { savedRange = null; }
+      saveEditorContent();
+    }
+
+    const colorBar = document.createElement('div');
+    colorBar.className = 'nt-color-bar';
+    const colorLabel = document.createElement('span');
+    colorLabel.className = 'nt-color-label';
+    colorLabel.textContent = 'رنگ متن:';
+    colorBar.append(colorLabel);
+    for (const opt of NOTE_COLOR_OPTIONS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nt-color-btn ' + opt.cls;
+      b.title = 'رنگ ' + opt.label;
+      b.setAttribute('aria-label', 'رنگ ' + opt.label + ' برای متن انتخاب‌شده');
+      const dot = document.createElement('span');
+      dot.className = 'nt-color-dot';
+      b.append(dot);
+      b.addEventListener('click', () => applyNoteColor(opt.cls));
+      colorBar.append(b);
+    }
+    const plainBtn = document.createElement('button');
+    plainBtn.type = 'button';
+    plainBtn.className = 'nt-color-btn nt-color-plain nt-c-plain';
+    plainBtn.title = 'رنگ پیش‌فرض';
+    plainBtn.setAttribute('aria-label', 'رنگ پیش‌فرض برای متن انتخاب‌شده');
+    plainBtn.textContent = 'بی‌رنگ';
+    plainBtn.addEventListener('click', () => applyNoteColor('nt-c-plain'));
+    colorBar.append(plainBtn);
+    const colorHint = document.createElement('span');
+    colorHint.className = 'nt-color-hint';
+    colorHint.textContent = 'بخشی از متن را انتخاب کن، بعد رنگ را بزن.';
+    colorBar.append(colorHint);
+
+    bodyEditor = document.createElement('div');
+    bodyEditor.className = 'nt-ed-body nt-ed-rich';
+    bodyEditor.contentEditable = 'true';
+    bodyEditor.spellcheck = false;
+    bodyEditor.setAttribute('role', 'textbox');
+    bodyEditor.setAttribute('aria-multiline', 'true');
+    bodyEditor.setAttribute('aria-label', 'متن یادداشت');
+    bodyEditor.setAttribute('data-placeholder', 'هر چه در دلت است…');
+    const safeInitialHtml = note.bodyHtml ? sanitizeNoteHtml(note.bodyHtml) : '';
+    if (safeInitialHtml) bodyEditor.innerHTML = safeInitialHtml;
+    else bodyEditor.textContent = note.body || '';
+
+    bodyEditor.addEventListener('input', saveEditorContent);
+    bodyEditor.addEventListener('beforeinput', () => { savedRange = null; });
+    bodyEditor.addEventListener('pointerdown', () => { savedRange = null; });
+    bodyEditor.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const clip = e.clipboardData || window.clipboardData;
+      const raw = clip ? clip.getData('text/plain') : '';
+      if (!raw) return;
+      const clean = String(raw).replace(/\r\n/g, '\n');
+      let inserted = false;
+      try { inserted = document.execCommand('insertText', false, clean); } catch (err) { inserted = false; }
+      if (!inserted) {
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount) return;
+        const range = sel.getRangeAt(0);
+        if (!bodyEditor.contains(range.commonAncestorContainer)) return;
+        range.deleteContents();
+        const lines = clean.split('\n');
+        const frag = document.createDocumentFragment();
+        lines.forEach((line, i) => {
+          if (i) frag.append(document.createElement('br'));
+          frag.append(document.createTextNode(line));
+        });
+        const last = frag.lastChild;
+        range.insertNode(frag);
+        if (last) {
+          const nr = document.createRange();
+          nr.setStartAfter(last);
+          nr.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nr);
+        }
+      }
+      saveEditorContent();
     });
+
+    activeSelectionHandler = () => {
+      if (!editorId || !bodyEditor || !document.body.contains(bodyEditor)) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const range = sel.getRangeAt(0);
+      if (!range.collapsed && bodyEditor.contains(range.commonAncestorContainer)) {
+        savedRange = range.cloneRange();
+      }
+    };
+    document.addEventListener('selectionchange', activeSelectionHandler);
 
     // categories
     const catsTitle = document.createElement('h3');
@@ -695,29 +1099,40 @@ export function createNotes({ onConfirm, onToast } = {}) {
     catsTitle.textContent = 'دسته';
     const catRow = document.createElement('div');
     catRow.className = 'nt-ed-cats';
-    const catButtons = [];
-    const refreshCats = () => {
+    const renderEditorCats = () => {
+      while (catRow.firstChild) catRow.removeChild(catRow.firstChild);
       const now = getNote(editorId);
-      const active = now ? now.category || '' : '';
-      for (const it of catButtons) {
-        const on = it.cat === active;
-        it.btn.classList.toggle('active', on);
-        it.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (!now) return;
+      const active = now.category || '';
+      for (const cat of ['', ...listNoteCategories()]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'nt-cat' + (active === cat ? ' active' : '');
+        b.textContent = cat || 'بدون دسته';
+        b.setAttribute('aria-pressed', active === cat ? 'true' : 'false');
+        b.addEventListener('click', () => {
+          setNoteCategory(editorId, cat);
+          renderEditorCats();
+        });
+        catRow.append(b);
       }
-    };
-    for (const cat of ['', ...NOTE_CATEGORIES]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'nt-cat' + ((note.category || '') === cat ? ' active' : '');
-      b.textContent = cat || 'بدون دسته';
-      b.setAttribute('aria-pressed', (note.category || '') === cat ? 'true' : 'false');
-      b.addEventListener('click', () => {
-        setNoteCategory(editorId, cat);
-        refreshCats();
+      const addCat = document.createElement('button');
+      addCat.type = 'button';
+      addCat.className = 'nt-cat nt-cat-add';
+      addCat.textContent = '+ دستهٔ تازه';
+      addCat.addEventListener('click', () => {
+        openCategoryDialog({
+          mode: 'add',
+          onDone: (newName) => {
+            if (!editorId) return;
+            setNoteCategory(editorId, newName);
+            renderEditorCats();
+          },
+        });
       });
-      catButtons.push({ cat, btn: b });
-      catRow.append(b);
-    }
+      catRow.append(addCat);
+    };
+    renderEditorCats();
 
     // tags
     const tagsTitle = document.createElement('h3');
@@ -918,15 +1333,14 @@ export function createNotes({ onConfirm, onToast } = {}) {
     voiceRow.append(recBtn, recTime);
     mediaWrap.append(photosHead, photosGrid, photoAddLabel, voiceHead, voiceRow, voiceList);
 
-    editorEl.append(head, meta, datePanel, titleInput, bodyInput, catsTitle, catRow, tagsTitle, tagList, tagForm, mediaWrap);
-    grow(bodyInput);
+    editorEl.append(head, meta, datePanel, titleInput, colorBar, bodyEditor, catsTitle, catRow, tagsTitle, tagList, tagForm, mediaWrap);
   }
 
   // ---------- public ----------
 
   root.addEventListener('focusin', (e) => {
     const t = e.target;
-    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && !t.isContentEditable)) return;
     setTimeout(() => {
       try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { /* ignore */ }
     }, 280);
@@ -946,6 +1360,8 @@ export function createNotes({ onConfirm, onToast } = {}) {
     stopRecorder(true);
     stopAudio();
     closeViewer();
+    closeCategoryDialog();
+    detachSelectionHandler();
     editorId = null;
     recRefs = null;
     createdEl = null;
@@ -969,7 +1385,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
       if (editorId) {
         const active = document.activeElement;
         if (active && editorEl.contains(active) &&
-            (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+            (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
           refreshEditorDates();
           return;
         }
@@ -980,6 +1396,7 @@ export function createNotes({ onConfirm, onToast } = {}) {
       }
     },
     closeTransient() {
+      if (catDialog) { closeCategoryDialog(); return true; }
       if (!viewerEl.classList.contains('hidden')) { closeViewer(); return true; }
       if (editorId) { closeEditor(); return true; }
       return false;

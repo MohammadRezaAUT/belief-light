@@ -214,6 +214,7 @@ const actionWorld = createActionWorld();
 const intentions = createIntentions({
   onOpenBelief(id) { openWorldFor(id); },
   onConfirm(message, okLabel) { return confirmDialog(message, okLabel); },
+  onToast(message) { toast(message); },
 });
 
 const notes = createNotes({
@@ -229,10 +230,13 @@ const today = createToday({
   voiceDuration(id) { return voice.durationOf(id); },
   getDailyGoal() { return dailyGoal; },
   getWeeklyGoal() { return weeklyGoal; },
+  onOpenBelief(id) { openWorldFor(id); },
+  onOpenReasons(id) { openReasonSheet(id); },
 });
 
 const progress = createProgress({
   getWeeklyGoal() { return weeklyGoal; },
+  onOpenBelief(id) { openWorldFor(id); },
 });
 
 const weekly = createWeekly({
@@ -254,7 +258,9 @@ const archive = createArchive({
   onToast(message) { toast(message); },
 });
 
-const review = createReview();
+const review = createReview({
+  onToast(message) { toast(message); },
+});
 
 const reframe = createReframe({
   onToast(message) { toast(message); },
@@ -1597,38 +1603,7 @@ function openEditComposer(kind, id) {
 }
 
 function nextChildPosition(beliefId, parentId) {
-  const doc = store.getDoc();
-  const parent = parentId ? doc.reasons[parentId] : doc.beliefs[beliefId];
-  if (!parent) return { x: 0, y: 0 };
-
-  const siblings = Object.values(doc.reasons).filter((r) =>
-    !r.deleted && r.beliefId === beliefId && (r.parentId || null) === (parentId || null)
-  );
-  const n = siblings.length;
-
-  if (!parentId) {
-    const angle = -Math.PI / 2 + n * 2.399963229728653;
-    const dist = 170 + Math.floor(n / 5) * 60;
-    return { x: parent.x + Math.cos(angle) * dist, y: parent.y + Math.sin(angle) * dist };
-  }
-
-  const grand = parent.parentId ? doc.reasons[parent.parentId] : doc.beliefs[beliefId];
-  let dx = parent.x - (grand ? grand.x : parent.x);
-  let dy = parent.y - (grand ? grand.y : parent.y);
-  let len = Math.hypot(dx, dy);
-  if (len < 1) { dx = 0; dy = -1; len = 1; }
-  dx /= len; dy /= len;
-
-  const base = Math.atan2(dy, dx);
-  let offset = 0;
-  if (n > 0) {
-    const sign = n % 2 === 1 ? 1 : -1;
-    offset = sign * Math.ceil(n / 2) * 0.36;
-    offset = Math.max(-1.35, Math.min(1.35, offset));
-  }
-  const dist = 125 + Math.max(0, Math.ceil(n / 2) - 3) * 40;
-  const a = base + offset;
-  return { x: parent.x + Math.cos(a) * dist, y: parent.y + Math.sin(a) * dist };
+  return store.nextReasonPosition(beliefId, parentId);
 }
 
 // ---------- opening the action world ----------
@@ -1838,7 +1813,7 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') {
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review' || kind === 'mood' || kind === 'beliefHistory') {
     if (kind === 'note' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') achievements.refresh();
     if (kind === 'practice') progress.refresh();
     return;
@@ -1853,6 +1828,7 @@ store.subscribe((kind, info) => {
     progress.setLights(lights);
     focus.setLights(lights);
     archive.setLights(lights);
+    if (mode === 'today') today.refresh();
   }
 
   const sel = cv.getSelection();

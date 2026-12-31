@@ -1,9 +1,16 @@
-// Belief Light — the «پیشرفت» page: a line chart of the beliefs' rank over time,
-// weekly growth columns, totals and a small light celebration at 10 of 10.
+// Belief Light — the «پیشرفت» page: overall and per-belief progress, donut
+// analysis, daily mood chart with carry-forward, weekly growth and goals.
 
 import {
-  getDoc, listBeliefs, listRankHistory, listPracticeDays, rankColor, faNum,
+  getDoc, listBeliefs, listRankHistory, listPracticeDays, listBeliefs as listActiveBeliefs,
+  listBeliefHistoryFor, rankColor, rankLabel, faNum,
 } from './store.js';
+import {
+  createDonut, createLegend, createSvgEl, animateNumber, faDecimal, prefersReducedMotion,
+} from './charts.js';
+import {
+  createMoodCard, buildMoodSeries, moodStats, todayDayKey, addDaysToKey, jalaliDayLabel, moodScoreLabel,
+} from './mood.js';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -28,7 +35,18 @@ function formatDelta(v) {
   return sign + faNum(s).replace('.', '٫');
 }
 
-export function createProgress({ getWeeklyGoal } = {}) {
+function formatSigned(v, digits = 1) {
+  if (!Number.isFinite(v)) return '—';
+  if (Math.abs(v) < 0.05) return '۰';
+  const sign = v > 0 ? '+' : '−';
+  return sign + faDecimal(Math.abs(v), digits);
+}
+
+function rgbText(col) {
+  return `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
+}
+
+export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
   const root = document.getElementById('progress');
   const chartCanvas = document.getElementById('progress-chart');
   const chartCard = document.getElementById('progress-chart-card');
@@ -40,12 +58,21 @@ export function createProgress({ getWeeklyGoal } = {}) {
   const statReasons = document.getElementById('pr-stat-reasons');
   const statTasks = document.getElementById('pr-stat-tasks');
   const statDone = document.getElementById('pr-stat-done');
+  const moodHost = document.getElementById('pr-mood');
+  const viewOverall = document.getElementById('pr-view-overall');
+  const viewBelief = document.getElementById('pr-view-belief');
+  const analysisEl = document.getElementById('pr-analysis');
+  const beliefSelect = document.getElementById('pr-belief-select');
+  const beliefBody = document.getElementById('pr-belief-body');
+  const viewBtns = [...document.querySelectorAll('[data-pr-view]')];
 
   let lightsMap = new Map();
   let active = false;
   let prevTen = null;
   let pendingCelebrate = false;
   let celebration = null;
+  let currentView = 'overall';
+  let selectedBeliefId = '';
 
   function currentWeeklyGoal() {
     const raw = getWeeklyGoal ? Number(getWeeklyGoal()) : 5;
@@ -121,12 +148,8 @@ export function createProgress({ getWeeklyGoal } = {}) {
       const bar = document.createElement('span');
       bar.className = 'pr-week-bar ' + (v < -0.0001 ? 'down' : 'up');
       const h = Math.round((Math.abs(v) / maxAbs) * 40);
-      if (Math.abs(v) > 0.0001 && h > 0) {
-        bar.style.height = Math.max(2, h) + 'px';
-      } else {
-        bar.style.height = '2px';
-        bar.style.opacity = '0.3';
-      }
+      if (Math.abs(v) > 0.0001 && h > 0) bar.style.height = Math.max(2, h) + 'px';
+      else { bar.style.height = '2px'; bar.style.opacity = '0.3'; }
       track.append(bar);
       const lab = document.createElement('span');
       lab.className = 'pr-week-lab';
@@ -353,16 +376,605 @@ export function createProgress({ getWeeklyGoal } = {}) {
     celebration = { raf: requestAnimationFrame(step) };
   }
 
+  // ---------- shared card / SVG helpers ----------
+
+  function analysisCard(title, opts = {}) {
+    const card = document.createElement('section');
+    card.className = 'pr-analysis-card' + (opts.wide ? ' pr-card-wide' : '') + (opts.className ? ' ' + opts.className : '');
+    const head = document.createElement('div');
+    head.className = 'pr-card-head';
+    head.textContent = title;
+    card.append(head);
+    return card;
+  }
+
+  function emptyNote(text) {
+    const p = document.createElement('p');
+    p.className = 'pr-soft-empty';
+    p.textContent = text;
+    return p;
+  }
+
+  function chartBlock(donut, legend, extra) {
+    const wrap = document.createElement('div');
+    wrap.className = 'pr-chart-block';
+    wrap.append(donut);
+    const side = document.createElement('div');
+    side.className = 'pr-chart-side';
+    if (legend) side.append(legend);
+    if (extra) side.append(extra);
+    wrap.append(side);
+    return wrap;
+  }
+
+  // ---------- overall analysis ----------
+
+  function buildMoodAnalysisCard() {
+    const card = analysisCard('روند حال روز', { wide: true, className: 'pr-mood-analysis' });
+    const series = buildMoodSeries(30);
+    const stats = moodStats(series);
+    const hasAny = series.some((p) => p.value != null);
+
+    if (hasAny) {
+      const svg = createSvgEl('svg', {
+        viewBox: '0 0 640 220',
+        class: 'pr-mood-svg',
+        role: 'img',
+        'aria-label': 'نمودار حال روز سی روز اخیر',
+      });
+      const W = 640, H = 220;
+      const padL = 38, padR = 14, padT = 14, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const n = series.length;
+      const xFor = (i) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+      const yFor = (v) => padT + plotH * (1 - clamp((Number(v) - 1) / 9, 0, 1));
+      for (const gv of [1, 5, 10]) {
+        const y = yFor(gv);
+        svg.append(createSvgEl('line', {
+          x1: padL, y1: y, x2: W - padR, y2: y, class: 'pr-svg-grid',
+        }));
+        const lab = createSvgEl('text', { x: padL - 8, y: y + 3, class: 'pr-svg-axis', 'text-anchor': 'end' });
+        lab.textContent = faNum(gv);
+        svg.append(lab);
+      }
+      let prev = null;
+      for (let i = 0; i < series.length; i++) {
+        const p = series[i];
+        if (p.value == null) { prev = null; continue; }
+        const x = xFor(i);
+        const y = yFor(p.value);
+        if (prev) {
+          const cls = (p.carried || prev.carried) ? 'pr-mood-line carried' : 'pr-mood-line recorded';
+          svg.append(createSvgEl('line', {
+            x1: prev.x, y1: prev.y, x2: x, y2: y, class: cls,
+          }));
+        }
+        const dotCls = 'pr-mood-dot ' + (p.carried ? 'carried' : 'recorded');
+        const dot = createSvgEl('circle', { cx: x, cy: y, r: p.carried ? 3 : 3.6, class: dotCls });
+        const title = createSvgEl('title');
+        title.textContent = jalaliDayLabel(p.day) + ': ' +
+          (p.recorded ? 'نمرهٔ ' + moodScoreLabel(p.score) : 'بدون ثبت؛ ادامهٔ نمرهٔ ' + moodScoreLabel(p.value));
+        dot.append(title);
+        svg.append(dot);
+        prev = { x, y, carried: p.carried };
+      }
+      const labelIdx = [0, Math.floor((n - 1) / 2), n - 1];
+      for (const i of labelIdx) {
+        const p = series[i];
+        if (!p) continue;
+        const lab = createSvgEl('text', { x: xFor(i), y: H - 8, class: 'pr-svg-axis', 'text-anchor': 'middle' });
+        lab.textContent = jalaliDayLabel(p.day);
+        svg.append(lab);
+      }
+      const chartWrap = document.createElement('div');
+      chartWrap.className = 'pr-mood-chart-wrap';
+      chartWrap.append(svg);
+      card.append(chartWrap);
+    } else {
+      card.append(emptyNote('هنوز حال روزی ثبت نشده؛ عدد ۱ تا ۱۰ بالای همین صفحه را بزن تا نمودار شکل بگیرد.'));
+    }
+
+    const statsRow = document.createElement('div');
+    statsRow.className = 'pr-mood-stats';
+    const stat = (label, value, cls) => {
+      const box = document.createElement('div');
+      box.className = 'pr-mood-stat' + (cls ? ' ' + cls : '');
+      const v = document.createElement('span');
+      v.className = 'pr-mood-stat-val';
+      v.textContent = value;
+      const l = document.createElement('span');
+      l.className = 'pr-mood-stat-label';
+      l.textContent = label;
+      box.append(v, l);
+      return box;
+    };
+    statsRow.append(
+      stat('میانگین ۳۰ روز', stats.avg == null ? '—' : faDecimal(stats.avg, 1) + ' از ۱۰'),
+      stat('میانگین ۷ روز اخیر', stats.avgLast == null ? '—' : faDecimal(stats.avgLast, 1) + ' از ۱۰')
+    );
+    let trendText = 'برای مقایسهٔ روند به دادهٔ بیشتری نیاز است';
+    let trendCls = '';
+    if (stats.trend === 'up') { trendText = 'بالاتر از هفتهٔ قبل ' + formatSigned(stats.delta, 1); trendCls = ' up'; }
+    else if (stats.trend === 'down') { trendText = 'پایین‌تر از هفتهٔ قبل ' + formatSigned(stats.delta, 1); trendCls = ' down'; }
+    else if (stats.trend === 'flat') { trendText = 'همانند هفتهٔ قبل'; trendCls = ' flat'; }
+    statsRow.append(stat('روند هفتگی', trendText, 'trend' + trendCls));
+    card.append(statsRow);
+
+    const note = document.createElement('p');
+    note.className = 'pr-soft-note';
+    note.textContent = 'خط‌چین و نقطهٔ توخالی یعنی آن روز نمره ثبت نشده و نمرهٔ روز قبل ادامه داده شده؛ نمره‌های ذخیره‌شده تغییری نمی‌کنند.';
+    card.append(note);
+    return card;
+  }
+
+  function strongestAndNeedsAttention(activeBeliefs) {
+    if (!activeBeliefs.length) return { strongest: null, weakest: null };
+    let strongest = null, weakest = null;
+    for (const b of activeBeliefs) {
+      const info = lightsMap.get(b.id);
+      const rank = info ? info.rank : 0;
+      if (!strongest || rank > strongest.rank) strongest = { belief: b, rank };
+      if (!weakest || rank < weakest.rank) weakest = { belief: b, rank };
+    }
+    return { strongest, weakest };
+  }
+
+  function bestGrowthThisWeek(activeBeliefs) {
+    const today = todayDayKey();
+    const start = addDaysToKey(today, -7);
+    let best = null;
+    for (const b of activeBeliefs) {
+      const pts = listBeliefHistoryFor(b.id).filter((p) => p.day >= start && p.day <= today);
+      if (pts.length < 2) continue;
+      const delta = pts[pts.length - 1].rank - pts[0].rank;
+      if (!best || delta > best.delta) best = { belief: b, delta, from: pts[0].rank, to: pts[pts.length - 1].rank };
+    }
+    return best;
+  }
+
+  function insightCard(kicker, valueText, detailText, belief, accentClass) {
+    const card = document.createElement('div');
+    card.className = 'pr-insight' + (accentClass ? ' ' + accentClass : '');
+    const k = document.createElement('div');
+    k.className = 'pr-insight-kicker';
+    k.textContent = kicker;
+    const v = document.createElement('div');
+    v.className = 'pr-insight-title';
+    v.textContent = valueText;
+    const d = document.createElement('div');
+    d.className = 'pr-insight-detail';
+    d.textContent = detailText;
+    card.append(k, v, d);
+    if (belief && onOpenBelief) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small pr-insight-btn';
+      btn.textContent = 'رفتن به دنیای عمل';
+      btn.addEventListener('click', () => onOpenBelief(belief.id));
+      card.append(btn);
+    }
+    return card;
+  }
+
+  function renderOverallAnalysis() {
+    if (!analysisEl) return;
+    analysisEl.textContent = '';
+    analysisEl.append(buildMoodAnalysisCard());
+
+    const activeBeliefs = listActiveBeliefs();
+    let sumReasons = 0, sumActions = 0, sumRank = 0;
+    let doneTasks = 0, totalTasks = 0;
+    for (const b of activeBeliefs) {
+      const info = lightsMap.get(b.id) || {};
+      const rr = clamp(Number(info.reasonsRank) || 0, 0, 8);
+      const ap = clamp(Number(info.actionPart) || 0, 0, 2);
+      sumReasons += rr;
+      sumActions += ap;
+      sumRank += clamp(Number(info.rank) || 0, 0, 10);
+      doneTasks += Math.max(0, Number(info.done) || 0);
+      totalTasks += Math.max(0, Number(info.total) || 0);
+    }
+    const n = activeBeliefs.length;
+    const avgReasons = n ? sumReasons / n : 0;
+    const avgActions = n ? sumActions / n : 0;
+    const avgRank = n ? sumRank / n : 0;
+
+    const donutGrid = document.createElement('div');
+    donutGrid.className = 'pr-donut-grid';
+
+    // 1) composition of light
+    const compCard = analysisCard('ترکیب نور');
+    if (!n) compCard.append(emptyNote('هنوز باور فعالی نداری؛ با ساختن باور و افزودن دلیل، این نمودار پر می‌شود.'));
+    else {
+      const donut = createDonut({
+        segments: [
+          { value: avgReasons, color: 'rgb(var(--th-reason))' },
+          { value: avgActions, color: 'rgb(var(--th-task))' },
+          { value: Math.max(0, 10 - avgRank), color: 'rgba(var(--th-ink), 0.14)' },
+        ],
+        size: 138,
+        thickness: 13,
+        centerTitle: faDecimal(avgRank, 1),
+        centerSub: 'میانگین نور از ۱۰',
+        ariaLabel: 'میانگین ترکیب نور باورها',
+      });
+      const legend = createLegend([
+        { label: 'دلایل (تا ۸)', value: faDecimal(avgReasons, 1), color: 'rgb(var(--th-reason))' },
+        { label: 'دنیای عمل (تا ۲)', value: faDecimal(avgActions, 1), color: 'rgb(var(--th-task))' },
+        { label: 'ظرفیت باقی‌مانده', value: faDecimal(Math.max(0, 10 - avgRank), 1), color: 'rgba(var(--th-ink), 0.2)' },
+      ]);
+      compCard.append(chartBlock(donut, legend));
+    }
+    donutGrid.append(compCard);
+
+    // 2) beliefs by light band
+    const bandCard = analysisCard('وضعیت باورها');
+    if (!n) bandCard.append(emptyNote('هنوز باور فعالی نداری.'));
+    else {
+      const bands = [
+        { label: 'کم‌نور (۰ تا زیر ۴)', test: (r) => r < 4, color: rankColor(1) },
+        { label: 'متوسط (۴ تا زیر ۷)', test: (r) => r >= 4 && r < 7, color: rankColor(5) },
+        { label: 'روشن (۷ تا زیر ۹)', test: (r) => r >= 7 && r < 9, color: rankColor(8) },
+        { label: 'کامل (۹ تا ۱۰)', test: (r) => r >= 9, color: rankColor(10) },
+      ];
+      const counts = bands.map((band) => {
+        const c = activeBeliefs.filter((b) => {
+          const info = lightsMap.get(b.id);
+          return band.test(info ? info.rank : 0);
+        }).length;
+        return c;
+      });
+      const donut = createDonut({
+        segments: bands.map((band, i) => ({ value: counts[i], color: rgbText(band.color) })),
+        size: 138,
+        thickness: 13,
+        centerTitle: faNum(n),
+        centerSub: 'باور فعال',
+        ariaLabel: 'وضعیت باورها بر اساس نور',
+      });
+      const legend = createLegend(bands.map((band, i) => ({
+        label: band.label,
+        value: faNum(counts[i]) + ' باور',
+        color: rgbText(band.color),
+      })));
+      bandCard.append(chartBlock(donut, legend));
+    }
+    donutGrid.append(bandCard);
+
+    // 3) action tasks
+    const taskCard = analysisCard('دنیای عمل');
+    if (!totalTasks) taskCard.append(emptyNote('هنوز کاری برای باورهای فعالت نساخته‌ای.'));
+    else {
+      const pct = (doneTasks / totalTasks) * 100;
+      const donut = createDonut({
+        segments: [
+          { value: doneTasks, color: 'rgb(var(--th-task))' },
+          { value: Math.max(0, totalTasks - doneTasks), color: 'rgba(var(--th-ink), 0.14)' },
+        ],
+        size: 138,
+        thickness: 13,
+        centerTitle: faDecimal(pct, 0) + '٪',
+        centerSub: 'انجام‌شده',
+        ariaLabel: 'درصد کارهای انجام‌شده',
+      });
+      const legend = createLegend([
+        { label: 'انجام‌شده', value: faNum(doneTasks) + ' کار', color: 'rgb(var(--th-task))' },
+        { label: 'باقی‌مانده', value: faNum(Math.max(0, totalTasks - doneTasks)) + ' کار', color: 'rgba(var(--th-ink), 0.2)' },
+      ]);
+      taskCard.append(chartBlock(donut, legend));
+    }
+    donutGrid.append(taskCard);
+    analysisEl.append(donutGrid);
+
+    // insights
+    const insightGrid = document.createElement('div');
+    insightGrid.className = 'pr-insight-grid';
+    const { strongest, weakest } = strongestAndNeedsAttention(activeBeliefs);
+    if (strongest) {
+      insightGrid.append(insightCard(
+        'پرنورترین باور',
+        strongest.belief.text || 'بی‌نام',
+        rankLabel(strongest.rank),
+        strongest.belief,
+        'strong'
+      ));
+    } else {
+      insightGrid.append(insightCard('پرنورترین باور', 'هنوز باوری نیست', 'اولین باورت را بساز.', null, 'strong'));
+    }
+    if (weakest) {
+      insightGrid.append(insightCard(
+        'باور نیازمند توجه',
+        weakest.belief.text || 'بی‌نام',
+        rankLabel(weakest.rank) + ' — یک دلیل تازه یا یک کار کوچک نورش را بیشتر می‌کند.',
+        weakest.belief,
+        'attention'
+      ));
+    } else {
+      insightGrid.append(insightCard('باور نیازمند توجه', 'هنوز باوری نیست', 'با ساختن باور، اینجا پیشنهاد می‌شود.', null, 'attention'));
+    }
+    const growth = bestGrowthThisWeek(activeBeliefs);
+    if (growth && growth.delta > 0.05) {
+      insightGrid.append(insightCard(
+        'بیشترین رشد هفتهٔ اخیر',
+        growth.belief.text || 'بی‌نام',
+        formatSigned(growth.delta, 1) + ' نمره در این هفته (' + faDecimal(growth.from, 1) + ' به ' + faDecimal(growth.to, 1) + ')',
+        growth.belief,
+        'growth'
+      ));
+    } else {
+      insightGrid.append(insightCard(
+        'بیشترین رشد هفتهٔ اخیر',
+        'هنوز رشدی ثبت نشده',
+        'از امروز تاریخچهٔ روزانهٔ باورها ثبت می‌شود؛ با چند روز تمرین، رشد این هفته اینجا دیده می‌شود.',
+        null,
+        'growth'
+      ));
+    }
+    analysisEl.append(insightGrid);
+  }
+
+  // ---------- per-belief view ----------
+
+  function fillBeliefSelect(activeBeliefs) {
+    if (!beliefSelect) return null;
+    const prev = selectedBeliefId;
+    beliefSelect.textContent = '';
+    for (const b of activeBeliefs) {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = b.text || 'بی‌نام';
+      if (b.id === prev) opt.selected = true;
+      beliefSelect.append(opt);
+    }
+    if (prev && activeBeliefs.some((b) => b.id === prev)) {
+      selectedBeliefId = prev;
+      beliefSelect.value = prev;
+    } else if (activeBeliefs.length) {
+      selectedBeliefId = activeBeliefs[0].id;
+      beliefSelect.value = selectedBeliefId;
+    } else {
+      selectedBeliefId = '';
+    }
+    beliefSelect.disabled = !activeBeliefs.length;
+    return activeBeliefs.find((b) => b.id === selectedBeliefId) || null;
+  }
+
+  function buildBeliefHistorySvg(points) {
+    const W = 640, H = 200;
+    const padL = 34, padR = 14, padT = 14, padB = 30;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const svg = createSvgEl('svg', {
+      viewBox: `0 0 ${W} ${H}`,
+      class: 'pr-belief-svg',
+      role: 'img',
+      'aria-label': 'نمودار روند روزانهٔ نور این باور',
+    });
+    const n = points.length;
+    const xFor = (i) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    const yFor = (v) => padT + plotH * (1 - clamp(Number(v) / 10, 0, 1));
+    for (const gv of [0, 5, 10]) {
+      const y = yFor(gv);
+      svg.append(createSvgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, class: 'pr-svg-grid' }));
+      const lab = createSvgEl('text', { x: padL - 8, y: y + 3, class: 'pr-svg-axis', 'text-anchor': 'end' });
+      lab.textContent = faNum(gv);
+      svg.append(lab);
+    }
+    if (n > 1) {
+      const d = points.map((p, i) => (i ? 'L' : 'M') + xFor(i).toFixed(1) + ' ' + yFor(p.rank).toFixed(1)).join(' ');
+      svg.append(createSvgEl('path', { d, class: 'pr-belief-line' }));
+    }
+    for (let i = 0; i < n; i++) {
+      const p = points[i];
+      const col = rankColor(p.rank);
+      const dot = createSvgEl('circle', {
+        cx: xFor(i), cy: yFor(p.rank), r: i === n - 1 ? 4 : 2.8,
+        fill: rgbText(col), class: 'pr-belief-dot',
+      });
+      const title = createSvgEl('title');
+      title.textContent = jalaliDayLabel(p.day) + ': ' + rankLabel(p.rank);
+      dot.append(title);
+      svg.append(dot);
+    }
+    const labels = n === 1 ? [0] : [0, n - 1];
+    for (const i of labels) {
+      const lab = createSvgEl('text', {
+        x: xFor(i), y: H - 8, class: 'pr-svg-axis',
+        'text-anchor': n === 1 ? 'middle' : (i === 0 ? 'start' : 'end'),
+      });
+      lab.textContent = jalaliDayLabel(points[i].day);
+      svg.append(lab);
+    }
+    return svg;
+  }
+
+  function renderBeliefView() {
+    if (!beliefBody) return;
+    const activeBeliefs = listActiveBeliefs();
+    const belief = fillBeliefSelect(activeBeliefs);
+    beliefBody.textContent = '';
+    if (!belief) {
+      beliefBody.append(emptyNote('هنوز باور فعالی نداری؛ بعد از ساختن باور، پیشرفت همان باور را اینجا می‌بینی.'));
+      return;
+    }
+    const info = lightsMap.get(belief.id) || {
+      rank: 0, reasonsRank: 0, actionPart: 0, done: 0, total: 0, weights: new Map(),
+    };
+    const rank = clamp(Number(info.rank) || 0, 0, 10);
+    const reasonsRank = clamp(Number(info.reasonsRank) || 0, 0, 8);
+    const actionPart = clamp(Number(info.actionPart) || 0, 0, 2);
+    const done = Math.max(0, Number(info.done) || 0);
+    const total = Math.max(0, Number(info.total) || 0);
+    const col = rankColor(rank);
+
+    const headCard = analysisCard('نور این باور', { wide: true, className: 'pr-belief-hero' });
+    const headText = document.createElement('div');
+    headText.className = 'pr-belief-name';
+    headText.textContent = belief.text || 'بی‌نام';
+    headCard.append(headText);
+    const heroWrap = document.createElement('div');
+    heroWrap.className = 'pr-chart-block';
+    const rankDonut = createDonut({
+      segments: [{ value: rank, color: rgbText(col) }],
+      size: 168,
+      thickness: 15,
+      centerTitle: faDecimal(rank, 1),
+      centerSub: 'از ۱۰',
+      ariaLabel: 'نمرهٔ نور این باور ' + rankLabel(rank),
+      max: 10,
+    });
+    const titleEl = rankDonut.querySelector('.donut-title');
+    if (titleEl) animateNumber(titleEl, 0, rank, { digits: 1, duration: 750 });
+    const heroSide = document.createElement('div');
+    heroSide.className = 'pr-chart-side';
+    const rankP = document.createElement('div');
+    rankP.className = 'pr-belief-rankline';
+    rankP.textContent = rankLabel(rank);
+    rankP.style.color = rgbText(col);
+    const counts = document.createElement('div');
+    counts.className = 'pr-belief-counts';
+    const reasonCount = info.weights instanceof Map ? info.weights.size : 0;
+    counts.textContent = faNum(reasonCount) + ' دلیل · ' +
+      (total ? faNum(done) + ' از ' + faNum(total) + ' کار انجام‌شده' : 'بدون کار در دنیای عمل');
+    const heroHint = document.createElement('p');
+    heroHint.className = 'pr-soft-note';
+    heroHint.textContent = 'نمرهٔ هر باور از دلایل (تا ۸) و کارهای انجام‌شده (تا ۲) ساخته می‌شود.';
+    heroSide.append(rankP, counts, heroHint);
+    heroWrap.append(rankDonut, heroSide);
+    headCard.append(heroWrap);
+    beliefBody.append(headCard);
+
+    const grid = document.createElement('div');
+    grid.className = 'pr-donut-grid';
+
+    const compCard = analysisCard('ترکیب نور این باور');
+    const compDonut = createDonut({
+      segments: [
+        { value: reasonsRank, color: 'rgb(var(--th-reason))' },
+        { value: actionPart, color: 'rgb(var(--th-task))' },
+        { value: Math.max(0, 10 - rank), color: 'rgba(var(--th-ink), 0.14)' },
+      ],
+      size: 132,
+      thickness: 12,
+      centerTitle: faDecimal(rank, 1),
+      centerSub: 'از ۱۰',
+      ariaLabel: 'ترکیب نور این باور از دلایل و عمل',
+    });
+    compCard.append(chartBlock(compDonut, createLegend([
+      { label: 'دلایل (تا ۸)', value: faDecimal(reasonsRank, 1), color: 'rgb(var(--th-reason))' },
+      { label: 'دنیای عمل (تا ۲)', value: faDecimal(actionPart, 1), color: 'rgb(var(--th-task))' },
+      { label: 'ظرفیت باقی‌مانده', value: faDecimal(Math.max(0, 10 - rank), 1), color: 'rgba(var(--th-ink), 0.2)' },
+    ])));
+    grid.append(compCard);
+
+    const taskCard = analysisCard('کارهای این باور');
+    if (!total) taskCard.append(emptyNote('برای این باور هنوز کاری در دنیای عمل نساخته‌ای.'));
+    else {
+      const pct = (done / total) * 100;
+      const taskDonut = createDonut({
+        segments: [
+          { value: done, color: 'rgb(var(--th-task))' },
+          { value: Math.max(0, total - done), color: 'rgba(var(--th-ink), 0.14)' },
+        ],
+        size: 132,
+        thickness: 12,
+        centerTitle: faDecimal(pct, 0) + '٪',
+        centerSub: 'انجام‌شده',
+        ariaLabel: 'درصد کارهای انجام‌شدهٔ این باور',
+      });
+      taskCard.append(chartBlock(taskDonut, createLegend([
+        { label: 'انجام‌شده', value: faNum(done) + ' کار', color: 'rgb(var(--th-task))' },
+        { label: 'باقی‌مانده', value: faNum(Math.max(0, total - done)) + ' کار', color: 'rgba(var(--th-ink), 0.2)' },
+      ])));
+    }
+    grid.append(taskCard);
+    beliefBody.append(grid);
+
+    const historyCard = analysisCard('روند روزانهٔ این باور', { wide: true });
+    const points = listBeliefHistoryFor(belief.id);
+    if (!points.length) {
+      historyCard.append(emptyNote('هنوز نقطه‌ای برای این باور ثبت نشده؛ از امروز به بعد روزانه ثبت می‌شود.'));
+    } else {
+      const chartWrap = document.createElement('div');
+      chartWrap.className = 'pr-belief-chart-wrap';
+      chartWrap.append(buildBeliefHistorySvg(points));
+      historyCard.append(chartWrap);
+      const first = points[0];
+      const last = points[points.length - 1];
+      const delta = last.rank - first.rank;
+      const deltaRow = document.createElement('div');
+      deltaRow.className = 'pr-belief-history-stats';
+      const fromP = document.createElement('span');
+      fromP.textContent = 'از ' + jalaliDayLabel(first.day) + ' تا امروز';
+      const deltaP = document.createElement('span');
+      deltaP.className = 'pr-history-delta' + (delta > 0.05 ? ' up' : delta < -0.05 ? ' down' : '');
+      deltaP.textContent = 'تغییر: ' + formatSigned(delta, 1);
+      deltaRow.append(fromP, deltaP);
+      historyCard.append(deltaRow);
+      if (points.length === 1) {
+        const msg = document.createElement('p');
+        msg.className = 'pr-soft-note';
+        msg.textContent = 'از امروز ثبت می‌شود؛ فردا روند دیده می‌شود.';
+        historyCard.append(msg);
+      }
+    }
+    beliefBody.append(historyCard);
+    void prefersReducedMotion;
+  }
+
+  // ---------- views & render ----------
+
+  function renderMood() {
+    if (!moodHost) return;
+    moodHost.textContent = '';
+    moodHost.append(createMoodCard({ onChange: () => { if (active) render(); } }));
+  }
+
+  function renderViewSwitch() {
+    for (const b of viewBtns) {
+      const on = b.dataset.prView === currentView;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
   function render() {
     if (!active) return;
+    renderViewSwitch();
+    renderMood();
+    if (currentView === 'belief') {
+      if (viewOverall) viewOverall.classList.add('hidden');
+      if (viewBelief) viewBelief.classList.remove('hidden');
+      renderBeliefView();
+      return;
+    }
+    if (viewOverall) viewOverall.classList.remove('hidden');
+    if (viewBelief) viewBelief.classList.add('hidden');
     updateStats();
     renderWeekly();
     renderGoalWeeks();
     drawChart();
+    renderOverallAnalysis();
     if (pendingCelebrate) {
       pendingCelebrate = false;
       startCelebration();
     }
+  }
+
+  for (const b of viewBtns) {
+    b.addEventListener('click', () => {
+      const v = b.dataset.prView === 'belief' ? 'belief' : 'overall';
+      if (v === currentView) return;
+      currentView = v;
+      render();
+    });
+  }
+  if (beliefSelect) {
+    beliefSelect.addEventListener('change', () => {
+      selectedBeliefId = beliefSelect.value;
+      renderBeliefView();
+    });
   }
 
   window.addEventListener('resize', () => { if (active) render(); });
