@@ -3,7 +3,7 @@
 import {
   FIXED_QUESTIONS, getPrompts, getBelief,
   getInspiration, setInspiration, syncInspirationNote,
-  listTasks, addTask, toggleTask, setTaskText, setTaskNote, deleteTask, setTaskDaily,
+  listTasks, addTask, toggleTask, setTaskText, setTaskNote, deleteTask,
   addPrompt, setPromptText, deletePrompt,
   rankLabel, rankColor, faNum,
 } from './store.js';
@@ -62,13 +62,17 @@ export function createActionWorld() {
   function refreshCounts(counts, beliefId, key) {
     const list = listTasks(beliefId, key);
     const done = list.filter((t) => t.done).length;
-    counts.textContent = list.length ? faNum(done) + ' از ' + faNum(list.length) + ' انجام شد' : '';
+    counts.textContent = list.length ? 'امروز ' + faNum(done) + ' از ' + faNum(list.length) + ' انجام شد' : '';
   }
 
   function taskRow(beliefId, key, task, onChange) {
     const li = document.createElement('li');
     li.className = 'task' + (task.done ? ' done' : '');
     li.dataset.id = task.id;
+
+    const todayMark = document.createElement('span');
+    todayMark.className = 'task-today-mark' + (task.done ? ' done' : '');
+    todayMark.textContent = task.done ? 'انجام‌شدهٔ امروز' : 'برای امروز';
 
     const check = document.createElement('button');
     check.type = 'button';
@@ -82,6 +86,8 @@ export function createActionWorld() {
       li.classList.toggle('done', nowDone);
       check.setAttribute('aria-checked', nowDone ? 'true' : 'false');
       check.setAttribute('aria-label', nowDone ? 'انجام‌نشده کن' : 'انجام شد');
+      todayMark.classList.toggle('done', nowDone);
+      todayMark.textContent = nowDone ? 'انجام‌شدهٔ امروز' : 'برای امروز';
       if (onChange) onChange();
     });
 
@@ -103,20 +109,6 @@ export function createActionWorld() {
     const foot = document.createElement('div');
     foot.className = 'task-foot';
 
-    const repeatBtn = document.createElement('button');
-    repeatBtn.type = 'button';
-    repeatBtn.className = 'task-repeat' + (task.daily ? ' active' : '');
-    repeatBtn.textContent = 'تکرار';
-    repeatBtn.title = 'تکرار روزانه';
-    repeatBtn.setAttribute('aria-pressed', task.daily ? 'true' : 'false');
-    repeatBtn.addEventListener('click', () => {
-      const next = !task.daily;
-      setTaskDaily(task.id, next);
-      task.daily = next;
-      repeatBtn.classList.toggle('active', next);
-      repeatBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
-    });
-
     const noteToggle = document.createElement('button');
     noteToggle.type = 'button';
     noteToggle.className = 'task-note-toggle' + (task.note && task.note.trim() ? ' has-note' : '');
@@ -133,7 +125,7 @@ export function createActionWorld() {
       li.remove();
       if (onChange) onChange();
     });
-    foot.append(repeatBtn, noteToggle, del);
+    foot.append(todayMark, noteToggle, del);
 
     const note = document.createElement('textarea');
     note.id = 'note-' + task.id;
@@ -268,11 +260,11 @@ export function createActionWorld() {
     if (!info || info.total === 0) {
       rankHint.textContent = 'هنوز کاری برای این باور ننوشته‌ای؛ از دلِ باور، کارهای کوچک بساز و تیک بزن.';
     } else if (info.done < info.total) {
-      rankHint.textContent = faNum(info.done) + ' از ' + faNum(info.total) + ' کار انجام شده — تا ۱۰ از ۱۰ ادامه بده.';
+      rankHint.textContent = 'امروز ' + faNum(info.done) + ' از ' + faNum(info.total) + ' کار انجام شده — تا ۱۰ از ۱۰ ادامه بده.';
     } else if (rank >= 9.5) {
-      rankHint.textContent = 'همهٔ کارها انجام شد و به ۱۰ از ۱۰ رسیدی.';
+      rankHint.textContent = 'همهٔ کارهای امروز انجام شد و به ۱۰ از ۱۰ رسیدی.';
     } else {
-      rankHint.textContent = 'همهٔ کارها انجام شد؛ با دلیل‌های بیشتر نورش را به ۱۰ از ۱۰ برسان.';
+      rankHint.textContent = 'همهٔ کارهای امروز انجام شد؛ با دلیل‌های بیشتر نورش را به ۱۰ از ۱۰ برسان.';
     }
   }
 

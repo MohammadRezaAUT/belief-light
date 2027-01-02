@@ -81,9 +81,10 @@ export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
 
   function applyLights(map) {
     lightsMap = map || new Map();
+    const activeIds = new Set(listActiveBeliefs().map((b) => b.id));
     const ten = new Set();
     for (const [id, info] of lightsMap) {
-      if (info && Math.round(info.rank) >= 10) ten.add(id);
+      if (activeIds.has(id) && info && Math.round(info.rank) >= 10) ten.add(id);
     }
     if (prevTen) {
       for (const id of ten) {
@@ -96,14 +97,18 @@ export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
 
   function updateStats() {
     const doc = getDoc();
+    const active = listActiveBeliefs();
+    const activeIds = new Set(active.map((b) => b.id));
     let reasons = 0, tasks = 0, done = 0;
-    for (const r of Object.values(doc.reasons)) if (!r.deleted) reasons++;
+    for (const r of Object.values(doc.reasons)) {
+      if (!r.deleted && activeIds.has(r.beliefId)) reasons++;
+    }
     for (const t of Object.values(doc.tasks)) {
-      if (t.deleted) continue;
+      if (t.deleted || !activeIds.has(t.beliefId)) continue;
       tasks++;
       if (t.done) done++;
     }
-    if (statBeliefs) statBeliefs.textContent = faNum(listBeliefs().length);
+    if (statBeliefs) statBeliefs.textContent = faNum(active.length);
     if (statReasons) statReasons.textContent = faNum(reasons);
     if (statTasks) statTasks.textContent = faNum(tasks);
     if (statDone) statDone.textContent = faNum(done);
@@ -460,13 +465,16 @@ export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
         prev = { x, y, carried: p.carried };
       }
       const labelIdx = [0, Math.floor((n - 1) / 2), n - 1];
-      for (const i of labelIdx) {
+      labelIdx.forEach((i, order) => {
         const p = series[i];
-        if (!p) continue;
-        const lab = createSvgEl('text', { x: xFor(i), y: H - 8, class: 'pr-svg-axis', 'text-anchor': 'middle' });
+        if (!p) return;
+        const isFirst = order === 0;
+        const isLast = order === labelIdx.length - 1 && n > 1;
+        const anchor = n === 1 ? 'middle' : (isFirst ? 'start' : (isLast ? 'end' : 'middle'));
+        const lab = createSvgEl('text', { x: xFor(i), y: H - 8, class: 'pr-svg-axis', 'text-anchor': anchor });
         lab.textContent = jalaliDayLabel(p.day);
         svg.append(lab);
-      }
+      });
       const chartWrap = document.createElement('div');
       chartWrap.className = 'pr-mood-chart-wrap';
       chartWrap.append(svg);
@@ -752,7 +760,21 @@ export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
       'aria-label': 'نمودار روند روزانهٔ نور این باور',
     });
     const n = points.length;
-    const xFor = (i) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    const dayNumber = (day) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+      if (!m) return null;
+      return Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+    };
+    const dayNums = points.map((p) => dayNumber(p.day));
+    const validDays = dayNums.filter((x) => x != null);
+    const minDay = validDays.length ? Math.min(...validDays) : 0;
+    const maxDay = validDays.length ? Math.max(...validDays) : 0;
+    const spanDays = maxDay - minDay;
+    const xFor = (i) => {
+      const dn = dayNums[i];
+      if (dn == null || spanDays <= 0) return padL + plotW / 2;
+      return padL + ((dn - minDay) / spanDays) * plotW;
+    };
     const yFor = (v) => padT + plotH * (1 - clamp(Number(v) / 10, 0, 1));
     for (const gv of [0, 5, 10]) {
       const y = yFor(gv);
@@ -778,14 +800,15 @@ export function createProgress({ getWeeklyGoal, onOpenBelief } = {}) {
       svg.append(dot);
     }
     const labels = n === 1 ? [0] : [0, n - 1];
-    for (const i of labels) {
+    labels.forEach((i, order) => {
+      const anchor = n === 1 ? 'middle' : (order === 0 ? 'start' : 'end');
       const lab = createSvgEl('text', {
         x: xFor(i), y: H - 8, class: 'pr-svg-axis',
-        'text-anchor': n === 1 ? 'middle' : (i === 0 ? 'start' : 'end'),
+        'text-anchor': anchor,
       });
       lab.textContent = jalaliDayLabel(points[i].day);
       svg.append(lab);
-    }
+    });
     return svg;
   }
 

@@ -1,12 +1,10 @@
 // Belief Light — shared daily mood card, missing-day carry-forward series and stats
 
-import { getMood, setMood, listMoods, faNum } from './store.js';
+import { getMood, setMood, listMoods, faNum, localDayKey } from './store.js';
 import { J_MONTHS, dateToJalaliParts } from './jalali.js';
 
 export function dayKeyOf(d) {
-  return d.getFullYear() + '-' +
-    String(d.getMonth() + 1).padStart(2, '0') + '-' +
-    String(d.getDate()).padStart(2, '0');
+  return localDayKey(d);
 }
 
 export function todayDayKey() {

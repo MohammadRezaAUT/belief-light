@@ -1,49 +1,40 @@
 // Belief Light — the «مرور» page: every live reason in a stable endless cycle.
-// A single «مرور شد» button counts each review and moves on; after the last
-// card the cycle wraps to the first belief's first reason. The position is
-// remembered for the same local day and resets on a new day.
+// The position is synced in reviewState and survives closing the app or changing
+// the day; the cycle only wraps after the last card has been reviewed.
 
 import {
   listReviewQueue, markReasonReviewed, getReasonReviewCount,
-  setText, addReason, nextReasonPosition, getReason, getBelief, faNum,
+  getReviewNextReasonId, setReviewNextReasonId,
+  setText, addReason, nextReasonPosition, getReason, getBelief,
+  getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
 } from './store.js';
 
-const CYCLE_KEY = 'belief-light:review-cycle';
+const LEGACY_CYCLE_KEY = 'belief-light:review-cycle';
 
-function localDayKey(d = new Date()) {
-  return d.getFullYear() + '-' +
-    String(d.getMonth() + 1).padStart(2, '0') + '-' +
-    String(d.getDate()).padStart(2, '0');
-}
-
-function readCycle() {
+function readLegacyCursor() {
   try {
-    const raw = localStorage.getItem(CYCLE_KEY);
-    if (!raw) return null;
+    const raw = localStorage.getItem(LEGACY_CYCLE_KEY);
+    if (!raw) return '';
     const p = JSON.parse(raw);
-    if (p && typeof p.day === 'string' && typeof p.nextReasonId === 'string') return p;
+    localStorage.removeItem(LEGACY_CYCLE_KEY);
+    if (p && typeof p.nextReasonId === 'string') return p.nextReasonId;
   } catch (err) { /* ignore */ }
-  return null;
-}
-
-function writeCycle(day, nextReasonId) {
-  try {
-    if (!day || !nextReasonId) localStorage.removeItem(CYCLE_KEY);
-    else localStorage.setItem(CYCLE_KEY, JSON.stringify({ day, nextReasonId }));
-  } catch (err) { /* ignore */ }
+  return '';
 }
 
 export function createReview({ onToast } = {}) {
   const root = document.getElementById('review');
   const bodyEl = document.getElementById('review-body');
   const fillEl = document.getElementById('review-progress-fill');
+  const tasksEl = document.getElementById('review-today-tasks');
 
   let active = false;
   let queue = [];
   let index = 0;
-  let cycleDay = '';
   let editingId = '';
   let addingFor = '';
+  let lightsMap = new Map();
+  let tasksExpanded = false;
 
   function toast(msg) { if (onToast) onToast(msg); }
 
@@ -74,6 +65,158 @@ export function createReview({ onToast } = {}) {
     box.append(p);
     bodyEl.append(box);
   }
+
+  // ---------- today's tasks panel ----------
+
+  function activeTasksByBelief() {
+    const doc = getDoc();
+    const beliefs = listBeliefs().slice().sort((a, b) =>
+      ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
+    const groups = [];
+    let total = 0;
+    let done = 0;
+    for (const belief of beliefs) {
+      const tasks = Object.values(doc.tasks)
+        .filter((t) => !t.deleted && t.beliefId === belief.id)
+        .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
+      if (!tasks.length) continue;
+      const groupDone = tasks.filter((t) => t.done).length;
+      total += tasks.length;
+      done += groupDone;
+      groups.push({ belief, tasks, done: groupDone });
+    }
+    return { groups, total, done };
+  }
+
+  function bestNameFor(belief) {
+    return (belief && belief.text) ? belief.text : 'بی‌نام';
+  }
+
+  function renderTodayTasks() {
+    if (!tasksEl) return;
+    tasksEl.textContent = '';
+    const { groups, total, done } = activeTasksByBelief();
+    const allDone = total > 0 && done >= total;
+
+    const panel = document.createElement('section');
+    panel.className = 'review-tasks' + (allDone ? ' all-done' : '') + (tasksExpanded ? ' open' : '');
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'review-tasks-toggle';
+    toggle.setAttribute('aria-expanded', tasksExpanded ? 'true' : 'false');
+    if (total > 0) {
+      toggle.addEventListener('click', () => {
+        tasksExpanded = !tasksExpanded;
+        renderTodayTasks();
+      });
+    }
+
+    const headText = document.createElement('span');
+    headText.className = 'review-tasks-title';
+    const titleStrong = document.createElement('strong');
+    titleStrong.textContent = 'کارهای امروز';
+    headText.append(titleStrong);
+    const summary = document.createElement('span');
+    summary.className = 'review-tasks-summary';
+    summary.textContent = total > 0
+      ? (allDone ? 'همهٔ کارهای امروز انجام شد' : faNum(done) + ' از ' + faNum(total) + ' انجام شد')
+      : 'هنوز کاری نساخته‌ای';
+    headText.append(summary);
+
+    const side = document.createElement('span');
+    side.className = 'review-tasks-side';
+    if (total > 0) {
+      const pct = Math.round((done / total) * 100);
+      const track = document.createElement('span');
+      track.className = 'review-tasks-track';
+      const fill = document.createElement('span');
+      fill.className = 'review-tasks-fill';
+      fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      track.append(fill);
+      side.append(track);
+      const arrow = document.createElement('span');
+      arrow.className = 'review-tasks-arrow';
+      arrow.textContent = tasksExpanded ? 'بستن' : 'باز کردن';
+      side.append(arrow);
+    }
+    toggle.append(headText, side);
+    panel.append(toggle);
+
+    if (allDone) {
+      const glow = document.createElement('div');
+      glow.className = 'review-tasks-cheer';
+      glow.textContent = 'آفرین! امروز همهٔ کارهایت را انجام دادی؛ نور باورها بیشتر شد.';
+      panel.append(glow);
+    }
+
+    if (!groups.length) {
+      const empty = document.createElement('p');
+      empty.className = 'review-tasks-empty';
+      empty.textContent = 'در دنیای عمل هر باوری کار بنویس تا هر روز اینجا برای تیک‌زدن بیاید.';
+      panel.append(empty);
+      tasksEl.append(panel);
+      return;
+    }
+
+    if (tasksExpanded) {
+      const list = document.createElement('div');
+      list.className = 'review-task-groups';
+      for (const group of groups) {
+        const g = document.createElement('section');
+        g.className = 'review-task-group';
+        const gHead = document.createElement('div');
+        gHead.className = 'review-task-belief';
+        const name = document.createElement('span');
+        name.className = 'review-task-belief-name';
+        name.textContent = bestNameFor(group.belief);
+        const info = lightsMap.get(group.belief.id);
+        const rank = info ? info.rank : 0;
+        const col = rankColor(rank);
+        const rankEl = document.createElement('span');
+        rankEl.className = 'rank-chip review-task-rank';
+        rankEl.textContent = rankLabel(rank);
+        rankEl.style.color = `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
+        rankEl.style.borderColor = `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.45)`;
+        const count = document.createElement('span');
+        count.className = 'review-task-count';
+        count.textContent = 'امروز ' + faNum(group.done) + ' از ' + faNum(group.tasks.length);
+        gHead.append(name, rankEl, count);
+        g.append(gHead);
+
+        for (const task of group.tasks) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'review-task-row' + (task.done ? ' done' : '');
+          row.setAttribute('role', 'checkbox');
+          row.setAttribute('aria-checked', task.done ? 'true' : 'false');
+          row.setAttribute('aria-label', (task.done ? 'برداشتن تیک ' : 'انجام شد ') + (task.text || 'کار'));
+          const box = document.createElement('span');
+          box.className = 'review-task-box';
+          box.textContent = task.done ? '✓' : '';
+          const txt = document.createElement('span');
+          txt.className = 'review-task-text';
+          txt.textContent = (task.text || '').trim() || 'کار بی‌نام';
+          row.append(box, txt);
+          row.addEventListener('click', () => {
+            const before = activeTasksByBelief();
+            toggleTask(task.id);
+            const after = activeTasksByBelief();
+            if (after.total > 0 && after.done === after.total && before.done < before.total) {
+              toast('همهٔ کارهای امروز انجام شد!');
+            }
+            if (active) renderTodayTasks();
+          });
+          g.append(row);
+        }
+        list.append(g);
+      }
+      panel.append(list);
+    }
+    tasksEl.append(panel);
+  }
+
+  // ---------- reason review card ----------
 
   function renderEditForm(card, item) {
     const form = document.createElement('div');
@@ -167,10 +310,6 @@ export function createReview({ onToast } = {}) {
 
   function answerCurrent() {
     if (!active || !queue.length) return;
-    if (localDayKey() !== cycleDay) {
-      startCycle(true);
-      return;
-    }
     const cur = currentItem();
     if (!cur) return;
     if (!getReason(cur.reason.id) || !getBelief(cur.belief.id)) {
@@ -182,11 +321,11 @@ export function createReview({ onToast } = {}) {
     addingFor = '';
     if (index >= queue.length - 1) {
       index = 0;
-      writeCycle(cycleDay, queue[0] ? queue[0].reason.id : '');
-      toast('همهٔ دلیل‌ها مرور شدند؛ از اولین باور شروع شد');
+      setReviewNextReasonId(queue[0] ? queue[0].reason.id : '');
+      toast('همهٔ دلیل‌ها مرور شدند؛ دور بعد از اولین باور شروع شد');
     } else {
       index += 1;
-      writeCycle(cycleDay, queue[index] ? queue[index].reason.id : '');
+      setReviewNextReasonId(queue[index] ? queue[index].reason.id : '');
     }
     render();
   }
@@ -197,8 +336,9 @@ export function createReview({ onToast } = {}) {
     bodyEl.textContent = '';
 
     if (!queue.length) {
-      writeCycle('', '');
+      setReviewNextReasonId('');
       renderEmpty();
+      renderTodayTasks();
       return;
     }
     let item = currentItem();
@@ -206,18 +346,19 @@ export function createReview({ onToast } = {}) {
       queue = listReviewQueue();
       index = 0;
       if (!queue.length) {
-        writeCycle('', '');
+        setReviewNextReasonId('');
         renderEmpty();
+        renderTodayTasks();
         return;
       }
       item = queue[index];
-      writeCycle(cycleDay, item.reason.id);
+      setReviewNextReasonId(item.reason.id);
     }
 
     const reason = getReason(item.reason.id);
     const belief = getBelief(item.belief.id);
     if (!reason || !belief) {
-      render();
+      refresh();
       return;
     }
     const count = getReasonReviewCount(reason);
@@ -273,7 +414,10 @@ export function createReview({ onToast } = {}) {
     }
     bodyEl.append(card);
 
-    if (editingId === reason.id || addingFor === belief.id) return;
+    if (editingId === reason.id || addingFor === belief.id) {
+      renderTodayTasks();
+      return;
+    }
 
     const actions = document.createElement('div');
     actions.className = 'review-actions';
@@ -284,69 +428,66 @@ export function createReview({ onToast } = {}) {
     reviewed.addEventListener('click', answerCurrent);
     actions.append(reviewed);
     bodyEl.append(actions);
+    renderTodayTasks();
   }
 
-  function startCycle(reset = false) {
-    cycleDay = localDayKey();
+  function startCycle() {
     editingId = '';
     addingFor = '';
     queue = listReviewQueue();
     index = 0;
     if (!queue.length) {
-      writeCycle('', '');
+      setReviewNextReasonId('');
       render();
       return;
     }
-    if (!reset) {
-      const saved = readCycle();
-      if (saved && saved.day === cycleDay) {
-        const found = queue.findIndex((it) => it.reason.id === saved.nextReasonId);
-        if (found >= 0) index = found;
-      }
-    }
-    writeCycle(cycleDay, queue[index].reason.id);
+    let nextId = getReviewNextReasonId();
+    if (!nextId) nextId = readLegacyCursor();
+    const found = nextId ? queue.findIndex((it) => it.reason.id === nextId) : -1;
+    if (found >= 0) index = found;
+    setReviewNextReasonId(queue[index].reason.id);
     render();
   }
 
   function refresh() {
     if (!active) return;
-    if (localDayKey() !== cycleDay) {
-      startCycle(true);
-      return;
-    }
     const cur = currentItem();
     if (editingId || addingFor) {
-      if (cur && getReason(cur.reason.id) && getBelief(cur.belief.id)) return;
+      if (cur && getReason(cur.reason.id) && getBelief(cur.belief.id)) {
+        renderTodayTasks();
+        return;
+      }
       editingId = '';
       addingFor = '';
     }
-    const currentId = cur ? cur.reason.id : '';
     const nextQueue = listReviewQueue();
     if (!nextQueue.length) {
       queue = [];
       index = 0;
-      writeCycle('', '');
+      setReviewNextReasonId('');
       render();
       return;
     }
-    const found = currentId ? nextQueue.findIndex((it) => it.reason.id === currentId) : -1;
+    const savedId = getReviewNextReasonId() || (cur ? cur.reason.id : '');
+    let found = savedId ? nextQueue.findIndex((it) => it.reason.id === savedId) : -1;
+    if (found < 0 && cur) found = nextQueue.findIndex((it) => it.reason.id === cur.reason.id);
     queue = nextQueue;
     index = found >= 0 ? found : 0;
-    writeCycle(cycleDay, queue[index].reason.id);
+    setReviewNextReasonId(queue[index].reason.id);
     render();
   }
 
-  setInterval(() => {
-    if (active && localDayKey() !== cycleDay) startCycle(true);
-  }, 30000);
-
   return {
+    setLights(map) {
+      lightsMap = map || new Map();
+      if (active) renderTodayTasks();
+    },
     activate() {
       active = true;
       root.classList.remove('hidden');
       root.setAttribute('aria-hidden', 'false');
       root.scrollTop = 0;
-      startCycle(false);
+      startCycle();
     },
     deactivate() {
       active = false;
@@ -358,8 +499,5 @@ export function createReview({ onToast } = {}) {
       root.setAttribute('aria-hidden', 'true');
     },
     refresh,
-    checkDay() {
-      if (active && localDayKey() !== cycleDay) startCycle(true);
-    },
   };
 }

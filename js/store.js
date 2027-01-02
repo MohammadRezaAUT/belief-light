@@ -39,7 +39,7 @@ export const SPECTRUM = [
   [232, 196, 255],
 ];
 
-const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice', 'rankHistory', 'noteCategories', 'moods', 'beliefHistory'];
+const COLLECTIONS = ['beliefs', 'reasons', 'links', 'prompts', 'answers', 'tasks', 'inspirations', 'tables', 'intents', 'tableBeliefs', 'nowItems', 'notes', 'media', 'practice', 'rankHistory', 'noteCategories', 'moods', 'beliefHistory', 'reviewState'];
 const DEPTH_WEIGHT = [0, 1, 0.7, 0.5, 0.35];
 const LINK_WEIGHT = 0.5;
 const REASONS_SCALE = 8;   // دلیل‌ها تا ۸ از ۱۰ را روشن می‌کنند
@@ -204,7 +204,7 @@ function emptyDoc() {
     version: 1, updatedAt: Date.now(),
     beliefs: {}, reasons: {}, links: {}, prompts: {}, answers: {}, tasks: {}, inspirations: {},
     tables: {}, intents: {}, tableBeliefs: {}, nowItems: {}, notes: {}, media: {}, practice: {},
-    rankHistory: {}, noteCategories: {}, moods: {}, beliefHistory: {},
+    rankHistory: {}, noteCategories: {}, moods: {}, beliefHistory: {}, reviewState: {},
   };
 }
 
@@ -707,6 +707,33 @@ export function markReasonReviewed(id) {
   return r.reviewCount;
 }
 
+// ---------- continuous review cursor (synced between devices) ----------
+
+const REVIEW_STATE_ID = 'cycle';
+
+export function getReviewNextReasonId() {
+  const rec = doc.reviewState[REVIEW_STATE_ID];
+  if (!rec || rec.deleted) return '';
+  return typeof rec.nextReasonId === 'string' ? rec.nextReasonId : '';
+}
+
+export function setReviewNextReasonId(nextReasonId) {
+  const clean = String(nextReasonId || '');
+  const now = Date.now();
+  let rec = doc.reviewState[REVIEW_STATE_ID];
+  if (!rec) {
+    if (!clean) return;
+    rec = { id: REVIEW_STATE_ID, nextReasonId: clean, createdAt: now, updatedAt: now, deleted: false };
+    doc.reviewState[REVIEW_STATE_ID] = rec;
+  } else {
+    if (!rec.deleted && (rec.nextReasonId || '') === clean) return;
+    rec.nextReasonId = clean;
+    rec.deleted = false;
+    rec.updatedAt = now;
+  }
+  changed('reviewState');
+}
+
 export function listDueReasons(now = Date.now()) {
   const beliefs = new Map();
   for (const b of Object.values(doc.beliefs)) {
@@ -885,7 +912,7 @@ export function addTask(beliefId, key, text) {
 
   const t = {
     id: uid('t'), beliefId, key: String(key || ''), text: String(text || '').trim(),
-    done: false, note: '', bend: null, daily: false, doneOn: '',
+    done: false, note: '', bend: null, daily: true, doneOn: '',
     x, y, createdAt: now, updatedAt: now, deleted: false,
   };
   doc.tasks[t.id] = t;
@@ -898,17 +925,16 @@ export function toggleTask(id) {
   if (!isLive(t)) return;
   const today = localDayKey(new Date());
   const wasDone = !!t.done;
-  const tickDay = wasDone ? (t.daily ? t.doneOn : localDayKey(new Date(Number(t.updatedAt) || Date.now()))) : '';
+  const tickDay = wasDone ? String(t.doneOn || '') : '';
   t.done = !t.done;
-  if (t.done && t.daily) t.doneOn = today;
-  else t.doneOn = '';
+  t.doneOn = t.done ? today : '';
   t.updatedAt = Date.now();
   if (t.done) bumpPracticeCount(today, 1);
   else if (tickDay === today) bumpPracticeCount(today, -1);
   changed('task', { pulseBeliefs: [t.beliefId] });
 }
 
-function localDayKey(d) {
+export function localDayKey(d = new Date()) {
   return d.getFullYear() + '-' +
     String(d.getMonth() + 1).padStart(2, '0') + '-' +
     String(d.getDate()).padStart(2, '0');
@@ -931,7 +957,7 @@ export function resetDailyTasks() {
   const now = Date.now();
   let any = false;
   for (const t of Object.values(doc.tasks)) {
-    if (t.deleted || !t.daily) continue;
+    if (t.deleted) continue;
     if (!t.done || t.doneOn === today) continue;
     t.done = false;
     t.doneOn = '';
@@ -1609,6 +1635,8 @@ function recordRankHistory(lights) {
   let sum = 0;
   let tenCount = 0;
   for (const [id, info] of lights) {
+    const b = doc.beliefs[id];
+    if (!b || b.deleted || b.archived) continue;
     const rawRank = Number(info.rank) || 0;
     const r = Math.round(rawRank * 1000) / 1000;
     parts.push(id + ':' + r);

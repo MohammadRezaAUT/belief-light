@@ -5,10 +5,12 @@ import {
   getDoc, listBeliefs, toggleTask, rankLabel, rankColor, faNum,
   syncInspirationNote, listPracticeDays, markPracticeDay, resetDailyTasks,
   listBeliefTags, beliefHasTag, getPracticeCount, getBelief, addReason, nextReasonPosition,
+  localDayKey, listNotes, getNote,
 } from './store.js';
 import { createMoodCard } from './mood.js';
 
 const SUGGESTION_KEY = 'belief-light:today-suggestion';
+const DAILY_NOTE_KEY = 'belief-light:daily-note';
 
 function hexRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
@@ -22,9 +24,7 @@ function hexRgba(hex, a) {
 }
 
 function dayKeyOf(d) {
-  return d.getFullYear() + '-' +
-    String(d.getMonth() + 1).padStart(2, '0') + '-' +
-    String(d.getDate()).padStart(2, '0');
+  return localDayKey(d);
 }
 
 function rankNum(v) {
@@ -59,9 +59,23 @@ function writeStoredSuggestion(day, beliefId) {
   try { localStorage.setItem(SUGGESTION_KEY, JSON.stringify({ day, beliefId })); } catch (err) { /* ignore */ }
 }
 
+function readStoredDailyNote() {
+  try {
+    const raw = localStorage.getItem(DAILY_NOTE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p && typeof p.day === 'string' && typeof p.noteId === 'string') return p;
+  } catch (err) { /* ignore */ }
+  return null;
+}
+
+function writeStoredDailyNote(day, noteId) {
+  try { localStorage.setItem(DAILY_NOTE_KEY, JSON.stringify({ day, noteId })); } catch (err) { /* ignore */ }
+}
+
 export function createToday({
   onToast, onToggleVoice, hasVoice, isVoicePlaying, voiceDuration, getDailyGoal, getWeeklyGoal,
-  onOpenBelief, onOpenReasons,
+  onOpenBelief, onOpenReasons, onOpenNote,
 } = {}) {
   const root = document.getElementById('today');
   const bodyEl = document.getElementById('today-body');
@@ -71,6 +85,8 @@ export function createToday({
   let active = false;
   let suggestedId = '';
   let suggestedDay = '';
+  let dailyNoteId = '';
+  let dailyNoteDay = '';
   let cheer = null;
   let cheerTimer = 0;
   let goalCheer = false;
@@ -137,24 +153,131 @@ export function createToday({
       const still = all.find((b) => b.id === suggestedId);
       if (still) return still;
     }
-    let h = 0;
-    for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
-    const pick = all[Math.abs(h) % all.length];
+    let pick = null;
+    if (stored && stored.beliefId) {
+      const idx = all.findIndex((b) => b.id === stored.beliefId);
+      if (idx >= 0) pick = all[(idx + 1) % all.length];
+    }
+    if (!pick) {
+      let h = 0;
+      for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
+      pick = all[Math.abs(h) % all.length];
+    }
     suggestedId = pick.id;
     suggestedDay = key;
     writeStoredSuggestion(key, pick.id);
     return pick;
   }
 
+  function ensureDailyNote() {
+    const key = dayKeyOf(new Date());
+    const allNotes = listNotes().filter((n) =>
+      String(n.title || '').trim() || String(n.body || '').trim());
+    if (!allNotes.length) return null;
+    const stored = readStoredDailyNote();
+    if (stored && stored.day === key) {
+      const found = allNotes.find((n) => n.id === stored.noteId);
+      if (found) {
+        dailyNoteId = found.id;
+        dailyNoteDay = key;
+        return found;
+      }
+    }
+    if (dailyNoteId && dailyNoteDay === key) {
+      const still = allNotes.find((n) => n.id === dailyNoteId);
+      if (still) return still;
+    }
+    let pick = null;
+    if (stored && stored.noteId) {
+      const idx = allNotes.findIndex((n) => n.id === stored.noteId);
+      if (idx >= 0) pick = allNotes[(idx + 1) % allNotes.length];
+    }
+    if (!pick) {
+      let h = 0;
+      for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
+      pick = allNotes[Math.abs(h) % allNotes.length];
+    }
+    dailyNoteId = pick.id;
+    dailyNoteDay = key;
+    writeStoredDailyNote(key, pick.id);
+    return pick;
+  }
+
+  function noteFirstLine(text) {
+    const s = String(text || '').trim();
+    if (!s) return '';
+    const line = s.split('\n')[0].trim();
+    return line.length > 64 ? line.slice(0, 64) + '…' : line;
+  }
+
+  function renderDailyNote() {
+    const card = document.createElement('section');
+    card.className = 'today-daily-note';
+    const head = document.createElement('div');
+    head.className = 'td-card-head td-note-head';
+    const title = document.createElement('span');
+    title.textContent = 'مرور روز';
+    const kicker = document.createElement('span');
+    kicker.className = 'td-note-kicker';
+    kicker.textContent = 'یادآوری از یادداشت‌هایت';
+    head.append(title, kicker);
+
+    const note = ensureDailyNote();
+    if (!note) {
+      const p = document.createElement('p');
+      p.className = 'td-empty';
+      p.textContent = 'هنوز یادداشتی نداری؛ هر یادداشتی که بنویسی، هر روز یکی‌شان برای یادآوری اینجا می‌آید.';
+      card.append(head, p);
+      return card;
+    }
+    const live = getNote(note.id) || note;
+    const rawTitle = String(live.title || '').trim();
+    const rawBody = String(live.body || '').trim();
+    const noteTitle = document.createElement('div');
+    noteTitle.className = 'td-note-title';
+    noteTitle.textContent = rawTitle || noteFirstLine(rawBody) || 'یادداشت بی‌عنوان';
+    card.append(head, noteTitle);
+
+    const meta = document.createElement('div');
+    meta.className = 'td-note-meta';
+    if (live.category) {
+      const chip = document.createElement('span');
+      chip.className = 'td-note-chip td-note-cat';
+      chip.textContent = live.category;
+      meta.append(chip);
+    }
+    for (const tag of (live.tags || [])) {
+      if (!tag) continue;
+      const chip = document.createElement('span');
+      chip.className = 'td-note-chip';
+      chip.textContent = '#' + tag;
+      meta.append(chip);
+    }
+    if (meta.childNodes.length) card.append(meta);
+
+    const snippet = document.createElement('p');
+    snippet.className = 'td-note-body';
+    snippet.textContent = rawBody
+      ? (rawBody.length > 280 ? rawBody.slice(0, 280).trim() + '…' : rawBody)
+      : 'این یادداشت فقط عنوان دارد.';
+    card.append(snippet);
+
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'btn small primary td-note-open';
+    open.textContent = 'بازکردن یادداشت';
+    open.addEventListener('click', () => {
+      if (onOpenNote) onOpenNote(live.id);
+    });
+    card.append(open);
+    return card;
+  }
+
   function tasksForBelief(beliefId) {
     const doc = getDoc();
     return Object.values(doc.tasks)
       .filter((t) => !t.deleted && t.beliefId === beliefId)
-      .sort((a, b) => {
-        const repeatDiff = (b.daily ? 1 : 0) - (a.daily ? 1 : 0);
-        if (repeatDiff) return repeatDiff;
-        return ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id));
-      });
+      .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.id).localeCompare(String(b.id)));
   }
 
   function computeStreak() {
@@ -482,6 +605,7 @@ export function createToday({
     bodyEl.textContent = '';
     renderGoalCard();
     bodyEl.append(createMoodCard({ onChange: () => { if (active) render(); } }));
+    bodyEl.append(renderDailyNote());
 
     const all = sortedBeliefs();
     if (!all.length) {
@@ -619,12 +743,6 @@ export function createToday({
     const taskHead = document.createElement('div');
     taskHead.className = 'td-card-head';
     taskHead.textContent = 'یک کار برای امروز';
-    if (nextTask && nextTask.daily) {
-      const mark = document.createElement('span');
-      mark.className = 'td-repeat-mark';
-      mark.textContent = 'تکرار روزانه';
-      taskHead.append(mark);
-    }
     taskCard.append(taskHead);
     if (nextTask) {
       const row = document.createElement('div');

@@ -1395,6 +1395,13 @@ export function createNotes({ onConfirm, onToast } = {}) {
         renderList();
       }
     },
+    openNote(id) {
+      const note = getNote(id);
+      if (!note) return false;
+      resetEditorView();
+      openEditor(id);
+      return true;
+    },
     closeTransient() {
       if (catDialog) { closeCategoryDialog(); return true; }
       if (!viewerEl.classList.contains('hidden')) { closeViewer(); return true; }

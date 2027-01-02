@@ -197,6 +197,7 @@ applyThemeVars(themeObj);
 store.resetDailyTasks();
 let lights = store.computeLights();
 let mode = 'beliefs';
+let currentLocalDay = store.localDayKey(new Date());
 let composerState = null;
 let confirmResolve = null;
 let toastTimer = 0;
@@ -230,6 +231,10 @@ const today = createToday({
   getWeeklyGoal() { return weeklyGoal; },
   onOpenBelief(id) { openWorldFor(id); },
   onOpenReasons(id) { openReasonSheet(id); },
+  onOpenNote(id) {
+    setMode('notes');
+    notes.openNote(id);
+  },
 });
 
 const progress = createProgress({
@@ -1800,7 +1805,7 @@ store.subscribe((kind, info) => {
     for (const id of info.pulseBeliefs) cv.pulse(id);
   }
 
-  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review' || kind === 'mood' || kind === 'beliefHistory') {
+  if (kind === 'answer' || kind === 'prompt' || kind === 'inspiration' || kind === 'intention' || kind === 'note' || kind === 'media' || kind === 'practice' || kind === 'rankHistory' || kind === 'review' || kind === 'mood' || kind === 'beliefHistory' || kind === 'reviewState') {
     if (kind === 'note' || kind === 'practice' || kind === 'rankHistory' || kind === 'review') achievements.refresh();
     if (kind === 'practice') progress.refresh();
     return;
@@ -1815,6 +1820,7 @@ store.subscribe((kind, info) => {
     progress.setLights(lights);
     focus.setLights(lights);
     archive.setLights(lights);
+    review.setLights(lights);
     if (mode === 'today') today.refresh();
   }
 
@@ -2086,6 +2092,7 @@ function applyThemeState() {
   archive.setLights(lights);
   calendar.refresh();
   achievements.refresh();
+  review.setLights(lights);
   const sel = cv.getSelection();
   if (sel) showToolbar(sel);
   refreshThemeTiles();
@@ -2854,12 +2861,17 @@ window.addEventListener('blur', () => {
 });
 
 function checkDailyReset() {
+  const nowDay = store.localDayKey(new Date());
+  const dayChanged = nowDay !== currentLocalDay;
+  if (dayChanged) currentLocalDay = nowDay;
   const reset = store.resetDailyTasks();
-  review.checkDay();
-  if (!reset) return;
+  if (!dayChanged && !reset) return;
   actionWorld.refresh();
   today.refresh();
   focus.refresh();
+  progress.refresh();
+  review.refresh();
+  calendar.refresh();
 }
 
 function checkAutoTheme() {
@@ -2934,6 +2946,7 @@ today.setLights(lights);
 progress.setLights(lights);
 focus.setLights(lights);
 archive.setLights(lights);
+review.setLights(lights);
 updateIntro();
 if (lockEnabled && lockHash && !lock.isSessionUnlocked()) {
   lock.show();
